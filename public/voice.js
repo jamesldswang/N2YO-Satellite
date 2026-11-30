@@ -32,23 +32,33 @@ const TARGETS = [
   ['aurora-toggle', '極光'],
   ['grid-toggle', '經緯線', '經緯'],
   ['altaz-toggle', '地平格線', '格線'],
+  ['horizon-toggle', '地平線', '地平綫', '地平面'],
   ['music-toggle', '音樂'],
   ['spin-toggle', '地球自轉', '自轉'],
   ['replay-toggle', '回放'],
-  ['sim-toggle', '加速模擬', '加速', '模擬'],
+  ['sim-toggle', '加速模擬', '模擬'],
+  ['faster', '加速', '變快', '快一點', '快點', '加快', '再快', 'speedup', 'quickly', 'quikly', 'faster', 'quick'],
+  ['slower', '減速', '變慢', '慢一點', '慢點', '放慢', '再慢', 'slowdown', 'slowly', 'sloly', 'slower', 'slow'],
+  ['zoom-in', '放大', '拉近', '靠近', '近一點', 'zoomin', 'roomin', 'zoomon', '祖母in'],
+  ['wheel-up', '滾輪上', '滾輪往上', '滾輪向上', '滾論上', '滾倫上', '滾動上', '滾動往上', '往上滾', '向上滾', '滾上'],
+  ['wheel-down', '滾輪下', '滾輪往下', '滾輪向下', '滾論下', '滾倫下', '滾動下', '滾動往下', '往下滾', '向下滾', '滾下'],
+  ['zoom-out', '縮小', '拉遠', '遠一點', 'zoomout', 'roomout', '祖母out'],
+  ['home', '回家 My Home', 'gobackmyhome', 'gobackhome', 'gobacktomyhome', 'myhome', 'mayhome', 'gohome', 'home', '回家', '回到家', '我的家', '回我家', '回家吧'],
   ['voice', '音控', '聲控', '語音'],
   ['read-hint', '念跑馬燈', '唸跑馬燈', '讀跑馬燈', '念出跑馬燈', '唸出跑馬燈', '朗讀跑馬燈', '念說明', '唸說明'],
   ['hint-toggle', '跑馬燈', '跑馬'],
   ['hush', '安靜', '閉嘴', '別念了', '不要念了', '停止朗讀'],
   ['text', '所有文字', '全部文字', '文字', '字幕'],
-  ['fullscreen', '全螢幕', '全屏', '滿版', '大螢幕', '全畫面'],
+  ['fullscreen', '全螢幕', 'f11', 'f十一', 'ef11', '按f11', '全屏', '滿版', '大螢幕', '全畫面'],
 ];
 // [說法, 目標, 正式名稱（提示顯示用，例如誤認成「持輪」也顯示「齒輪」）]
 const ALIASES = TARGETS.flatMap(([id, ...names]) => names.map((n) => [n, id, names[0]])).sort((a, b) => b[0].length - a[0].length);
 const SCENES = ['earth-view', 'lunar-toggle', 'solar-toggle'];
+// 動作，不是開關（只說名稱就執行，提示不加「切換」）
+const ONCE = new Set(['shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush']);
 
 // 辨識結果偶爾是簡體字
-const SIMP = { 开: '開', 关: '關', 链: '鏈', 齿: '齒', 轮: '輪', 云: '雲', 图: '圖', 转: '轉', 闪: '閃', 电: '電', 极: '極', 银: '銀',
+const SIMP = { 滚: '滾', 变: '變', 减: '減', 开: '開', 关: '關', 链: '鏈', 齿: '齒', 轮: '輪', 云: '雲', 图: '圖', 转: '轉', 闪: '閃', 电: '電', 极: '極', 银: '銀',
   设: '設', 单: '單', 乐: '樂', 纬: '緯', 线: '線', 标: '標', 卫: '衛', 阳: '陽', 视: '視', 拟: '擬', 轨: '軌', 边: '邊', 层: '層',
   风: '風', 温: '溫', 气: '氣', 显: '顯', 启: '啟', 闭: '閉', 进: '進', 乌: '烏', 场: '場', 经: '經', 观: '觀', 动: '動', 掉: '掉',
   范: '範', 盘: '盤', 罗: '羅', 览: '覽', 号: '號', 声: '聲', 控: '控', 语: '語', 统: '統', 华: '華', 慧: '慧', 会: '會' };
@@ -60,8 +70,19 @@ function findTarget(text) {
 }
 
 // 「星鏈開銀河關」→ [[星鏈, on], [銀河, off]]；「打開星鏈」的「開」在前面也可以；沒說開關就切換
+// 含「關」字的關機、關閉程式指令：一般的切段會把「關機」切成「關」＋「機」，所以先整句比對（確定、取消要排在前面）
+const POWER = [
+  [/取消關機|不要關機|停止關機|取消關閉|不要關閉|^取消$/, 'power-cancel', '取消'],
+  [/確定關機|確認關機|確定要關機/, 'shutdown-confirm', '確定關機'],
+  [/確定關閉|確認關閉|確定結束|確認結束/, 'quit-confirm', '確定關閉'],
+  [/關閉程式|關掉程式|結束程式|離開程式|程式關|關閉這個程式|quitapp|exitapp/, 'quit-ask', '關閉程式'],
+  [/關機|關閉電腦|關掉電腦|關電腦|電腦關|shutdown|shutdowncomputer/, 'shutdown-ask', '關機'],
+];
+
 export function parse(raw) {
-  const parts = normalize(raw).split(/(開啟|打開|開|關閉|關掉|關)/);
+  const n = normalize(raw);
+  for (const [re, id, name] of POWER) if (re.test(n)) return [{ id, name, act: 'toggle' }];
+  const parts = n.split(/(開啟|打開|開|關閉|關掉|關)/);
   const cmds = [];
   let pending = null;
   for (let i = 0; i < parts.length; i += 2) {
@@ -78,6 +99,16 @@ export function parse(raw) {
 function apply({ id, act }) {
   if (id === 'voice') { if (act !== 'on') setVoice(false); return true; }
   if (id === 'fullscreen') { fullscreen(act); return true; }
+  if (id.startsWith('shutdown-') || id.startsWith('quit-') || id === 'power-cancel') { power(id); return true; }
+  if (id === 'zoom-in' || id === 'zoom-out') { zoom(id === 'zoom-in' ? -1 : 1); return true; }
+  // 滾輪上／下：像滑鼠滾輪轉 3 格（比「放大／縮小」小一點）；滾輪往上 = 拉近
+  if (id === 'wheel-up' || id === 'wheel-down') { zoom(id === 'wheel-up' ? -1 : 1, 3, 100); return true; }
+  if (id === 'home') return Boolean(window.kolob?.goHome());
+  if (id === 'faster' || id === 'slower') {
+    const r = window.kolob?.simStep(id === 'faster' ? 2 : 0.5);
+    if (r) setTimeout(() => toast(`🎤 ${r}`, 'ok'), 0);
+    return Boolean(r);
+  }
   if (id === 'read-hint') { if (act === 'off') hush(); else readHint(); return true; }
   if (id === 'hush') { hush(); return true; }
   if (id === 'text') { setTextOn(act === 'toggle' ? document.body.classList.contains('text-off') : act === 'on'); return true; }
@@ -105,7 +136,9 @@ function apply({ id, act }) {
 }
 
 // 念跑馬燈：speechSynthesis 用溫柔的女聲（台灣國語優先）念提示列的文字。
-// 念的時候麥克風會聽到自己的聲音，所以朗讀中（和念完 1 秒內）只接受「安靜」之類的停止指令
+// 念的時候麥克風會聽到自己的聲音，所以朗讀中（和念完 1 秒內）只接受「安靜」之類的停止指令。
+// Chrome 一句太長（約 15 秒以上）會念到一半停掉、而且不觸發 onend，以前因此一直當成「朗讀中」、音控全部失效：
+// 現在分成短句排隊念，「朗讀中」直接看 speechSynthesis.speaking
 // Edge 的線上自然語音名稱是中文（曉臻 = HsiaoChen、曉雨 = HsiaoYu），本機語音是英文（Yating、Hanhan）
 const FEMALE = [/曉臻|HsiaoChen/i, /曉雨|HsiaoYu/i, /Yating/i, /Hanhan/i, /Google 國語/, /晓晓|Xiaoxiao/i, /晓伊|Xiaoyi/i, /Huihui/i, /Yaoyao/i, /Google 普通话/, /Tingting/i, /Meijia/i];
 const MALE = /Zhiwei|YunJhe|Yunxi|Yunyang|Kangkang|Yunjian|雲哲|云希|云健|云扬|云夏|雲龍/i;
@@ -123,20 +156,28 @@ function readHint() {
   const text = $('hint')?.textContent.trim();
   if (!text) { toast('🔈 跑馬燈現在沒有文字', 'err'); return; }
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(speakable(text));
   const v = pickVoice();
-  if (v) u.voice = v;
-  u.lang = v?.lang ?? 'zh-TW';
-  u.rate = 0.92; // 慢一點、音調稍高一點比較溫柔
-  u.pitch = 1.1;
-  u.volume = 1;
-  speakingUntil = Infinity;
-  u.onend = u.onerror = () => { speakingUntil = performance.now() + 1000; };
-  speechSynthesis.speak(u);
+  // 依標點切成 60 字以內的段落排隊念
+  const chunks = [];
+  for (const part of speakable(text).split(/(?<=[，。；])/)) {
+    if (chunks.length && (chunks.at(-1) + part).length <= 60) chunks[chunks.length - 1] += part;
+    else chunks.push(part);
+  }
+  for (const c of chunks.filter((c) => c.trim())) {
+    const u = new SpeechSynthesisUtterance(c);
+    if (v) u.voice = v;
+    u.lang = v?.lang ?? 'zh-TW';
+    u.rate = 0.92; // 慢一點、音調稍高一點比較溫柔
+    u.pitch = 1.1;
+    u.volume = 1;
+    u.onend = u.onerror = () => { speakingUntil = performance.now() + 1000; };
+    speechSynthesis.speak(u);
+  }
+  speakingUntil = performance.now() + 1500; // speechSynthesis.speaking 還沒變 true 之前
   setTimeout(() => toast(`🔈 ${v ? v.name.replace(/^Microsoft\s*/, '').replace(/\s*(Online|-).*$/, '') : '預設聲音'} 念跑馬燈中…（說「安靜」停止）`, 'ok', 4000), 0);
 }
 function hush() { window.speechSynthesis?.cancel(); speakingUntil = performance.now() + 500; }
-const speaking = () => performance.now() < speakingUntil;
+const speaking = () => Boolean(window.speechSynthesis?.speaking) || performance.now() < speakingUntil;
 // 有些瀏覽器的聲音清單是非同步載入的
 window.speechSynthesis?.addEventListener?.('voiceschanged', () => {});
 
@@ -145,15 +186,41 @@ window.speechSynthesis?.addEventListener?.('voiceschanged', () => {});
 function setTextOn(on) { document.body.classList.toggle('text-off', !on); }
 $('settings-toggle')?.addEventListener('click', () => setTextOn(true), true);
 
-// 全螢幕（Fullscreen API，效果同 F11）。瀏覽器規定進入全螢幕要在點擊／按鍵當下，語音不算，
-// 所以被擋時改成「下一次點畫面或按鍵就進入」；離開全螢幕不受限制。
-// 自己按 F11 的全螢幕是瀏覽器的，網頁關不掉（document.fullscreenElement 是 null）
+// 放大／縮小：在畫面中央送幾次滾輪事件，每個畫面（太空俯瞰、仰望、月球、太陽系、行星仰望）都用自己原本的滾輪縮放。
+// OrbitControls 依 deltaY 大小縮放（250 ≈ 0.88 倍距離），仰望改視野不看大小（每次 0.88／0.92 倍）
+const ZOOM_TICKS = 5;
+function zoom(dir, ticks = ZOOM_TICKS, delta = 250) {
+  const c = $('scene');
+  if (!c) return;
+  const r = c.getBoundingClientRect();
+  for (let i = 0; i < ticks; i++) {
+    setTimeout(() => c.dispatchEvent(new WheelEvent('wheel', {
+      deltaY: dir * delta, deltaMode: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true,
+    })), i * 60);
+  }
+}
+
+// 全螢幕（效果同 F11）：網頁自己不能進入全螢幕（Fullscreen API 要點擊當下，語音和模擬的點擊都不算），
+// 所以請本機伺服器按一下真的 F11（server.js 的 /api/f11，Windows SendKeys）——瀏覽器本身的全螢幕，和自己按 F11 一樣。
+// 只在這個網頁是焦點視窗時才送（F11 會送到最前面的視窗）。伺服器按不了（不是 Windows 等）才退回
+// Fullscreen API：被擋時改成「下一次點畫面或按鍵就進入」
+const isBrowserFull = () => Boolean(document.fullscreenElement)
+  || (Math.abs(innerHeight - screen.height) <= 2 && Math.abs(innerWidth - screen.width) <= 2);
 let fsArmed = false;
-function fullscreen(act) {
-  const cur = Boolean(document.fullscreenElement);
+async function pressF11() {
+  try {
+    const r = await fetch('/api/f11', { method: 'POST', headers: { 'X-Kolob': '1' } });
+    return r.ok;
+  } catch { return false; }
+}
+async function fullscreen(act) {
+  const cur = isBrowserFull();
   const want = act === 'toggle' ? !cur : act === 'on';
   if (want === cur) return;
-  if (!want) { document.exitFullscreen?.().catch(() => {}); return; }
+  if (!want && document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  if (!document.hasFocus()) { toast('🎤 這個網頁不是最前面的視窗，不按 F11（先點一下網頁）', 'err', 5000); return; }
+  if (await pressF11()) return;
+  if (!want) { toast('🎤 按 F11 或 Esc 離開全螢幕', 'err', 5000); return; }
   document.documentElement.requestFullscreen?.().catch(() => {
     if (fsArmed) return;
     fsArmed = true;
@@ -170,6 +237,92 @@ function fullscreen(act) {
   });
 }
 
+// 關機／關閉程式：兩段確認。先說「關機」（或「關閉程式」）跳出確認框，10 秒內說「確定關機」（「確定關閉」）
+// 或按確認框的按鈕才執行；沒確認就取消，聽錯一句不會關機。關機是 server.js 的 shutdown /s /t 60，
+// 倒數 60 秒內說「取消關機」或按「取消」可以取消（shutdown /a）。關閉程式：伺服器按 Ctrl+W 關掉網頁後結束
+const CONFIRM_MS = 10000;
+let powerAsk = null;   // { kind: 'shutdown' | 'quit', until, timer }
+let shutdownAt = 0;    // 已排定關機的時間（performance.now）
+let powerTick = 0;
+function powerBox() {
+  let box = $('power-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'power-box';
+    box.setAttribute('role', 'alertdialog');
+    box.innerHTML = '<p class="msg"></p><p class="sub"></p><div class="btns"><button type="button" class="ok"></button><button type="button" class="no">取消</button></div>';
+    box.querySelector('.ok').addEventListener('click', () => power(powerAsk?.kind === 'quit' ? 'quit-confirm' : 'shutdown-confirm'));
+    box.querySelector('.no').addEventListener('click', () => power('power-cancel'));
+    document.body.append(box);
+  }
+  return box;
+}
+function showPower(msg, sub, okText) {
+  const box = powerBox();
+  box.querySelector('.msg').textContent = msg;
+  box.querySelector('.sub').textContent = sub;
+  const ok = box.querySelector('.ok');
+  ok.hidden = !okText;
+  ok.textContent = okText ?? '';
+  box.hidden = false;
+}
+function hidePower() { const box = $('power-box'); if (box) box.hidden = true; }
+async function postPower(path) {
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'X-Kolob': '1' } });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+async function power(id) {
+  const now = performance.now();
+  if (id === 'shutdown-ask' || id === 'quit-ask') {
+    const kind = id === 'shutdown-ask' ? 'shutdown' : 'quit';
+    clearTimeout(powerAsk?.timer);
+    powerAsk = { kind, until: now + CONFIRM_MS, timer: setTimeout(() => { powerAsk = null; hidePower(); toast('🎤 沒有確認，取消了', 'ok'); }, CONFIRM_MS) };
+    if (kind === 'shutdown') showPower('要關閉電腦嗎？', '10 秒內說「確定關機」或按下面的按鈕；沒確認就取消', '確定關機');
+    else showPower('要關閉這個程式嗎？', '會關掉這個網頁、停止伺服器（背景資料收集也會停）。10 秒內說「確定關閉」或按下面的按鈕', '確定關閉');
+    return;
+  }
+  if (id === 'power-cancel') {
+    clearTimeout(powerAsk?.timer);
+    powerAsk = null;
+    if (shutdownAt) {
+      clearInterval(powerTick);
+      shutdownAt = 0;
+      const r = await postPower('/api/shutdown-cancel');
+      showPower(r ? '已取消關機' : '取消失敗：請在命令列執行 shutdown /a', '', null);
+      setTimeout(hidePower, 3000);
+    } else hidePower();
+    return;
+  }
+  // 確定：要先問過、而且還在 10 秒內，類型也要對
+  const kind = id === 'shutdown-confirm' ? 'shutdown' : 'quit';
+  if (!powerAsk || powerAsk.kind !== kind || now > powerAsk.until) {
+    // 延到下一輪：handle() 執行完會再蓋一次「聽到什麼」的提示
+    setTimeout(() => toast(`🎤 要先說「${kind === 'shutdown' ? '關機' : '關閉程式'}」，再說「確定」`, 'err', 4000), 0);
+    return;
+  }
+  clearTimeout(powerAsk.timer);
+  powerAsk = null;
+  if (!document.hasFocus() && kind === 'quit') { showPower('這個網頁不是最前面的視窗', '先點一下網頁再說一次', null); setTimeout(hidePower, 4000); return; }
+  if (kind === 'quit') {
+    const r = await postPower('/api/quit');
+    showPower(r ? '程式關閉中…' : '關閉失敗（伺服器沒有回應）', r ? '網頁和伺服器都會關掉；要再開請執行 start.cmd' : '', null);
+    if (!r) setTimeout(hidePower, 4000);
+    return;
+  }
+  const r = await postPower('/api/shutdown');
+  if (!r) { showPower('關機失敗', '伺服器沒有回應，或不是 Windows', null); setTimeout(hidePower, 4000); return; }
+  shutdownAt = performance.now() + r.seconds * 1000;
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((shutdownAt - performance.now()) / 1000));
+    showPower(`${left} 秒後關機`, '說「取消關機」或按「取消」；沒存檔的程式 Windows 會等你處理', null);
+  };
+  tick();
+  clearInterval(powerTick);
+  powerTick = setInterval(tick, 500);
+}
+
 // 畫面上方的小提示：聽到什麼、做了什麼
 let toastTimer = 0;
 function toast(text, kind = '', ms = 2500) {
@@ -179,7 +332,7 @@ function toast(text, kind = '', ms = 2500) {
   el.className = kind;
   el.hidden = false;
   clearTimeout(toastTimer);
-  if (kind !== 'interim') toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  toastTimer = setTimeout(() => { el.hidden = true; }, kind === 'interim' ? 4000 : ms); // 暫定的字一直沒有最後結果時也會消失
 }
 
 // 測試用、也可以從主控台呼叫：runCommand('星鏈開齒輪開')
@@ -193,7 +346,7 @@ function handle(alternatives) {
     if (!cmds.length) continue;
     const done = cmds.filter(apply);
     const verb = { on: '開', off: '關', toggle: '切換' };
-    toast(`🎤 ${alt}　→　${done.map((c) => `${c.name}${verb[c.act]}`).join('、') || '按鈕不能用'}`, done.length ? 'ok' : 'err');
+    toast(`🎤 ${alt}　→　${done.map((c) => `${c.name}${ONCE.has(c.id) && c.act === 'toggle' ? '' : verb[c.act]}`).join('、') || '按鈕不能用'}`, done.length ? 'ok' : 'err');
     return;
   }
   if (speaking()) return;
@@ -202,38 +355,113 @@ function handle(alternatives) {
 
 let rec = null;
 let on = false;
+let listening = false;   // 麥克風真的在聽（onstart 到 onend）
+let everStarted = false; // 成功開始過（之後的 not-allowed 多半是暫時的，例如分頁在背景）
 let retryMs = 300;
+let lastEvent = 0;       // 最後一次聽到聲音／結果的時間（看門狗用）
+let lastTry = 0;
+let restartTimer = 0;
+let session = 0;         // 每次重新開始聽 +1，結果的編號才不會跟上一輪混在一起
+const executed = new Map(); // `${session}:${結果編號}` → 已經執行的指令數（暫定結果先執行的部分，最後結果不重複執行）
+let interimTimer = 0;
 
-function start() {
+function setListening(v) {
+  listening = v;
+  document.body.classList.toggle('voice-listening', v);
+}
+
+// 把指令組回一句話（「星鏈開銀河關」暫定時先執行了星鏈開，最後結果只剩「銀河關」要執行）
+const cmdsText = (cmds) => cmds.map((c) => `${c.name}${c.act === 'on' ? '開' : c.act === 'off' ? '關' : ''}`).join('');
+
+// 執行一段話裡還沒執行過的指令
+function runFrom(key, alternatives) {
+  const n = executed.get(key) ?? 0;
+  if (n === 0) {
+    const best = alternatives.find((a) => parse(a).length);
+    executed.set(key, best ? parse(best).length : 0);
+    handle(best ? [best] : alternatives);
+    return;
+  }
+  for (const alt of alternatives) {
+    const cmds = parse(alt);
+    if (cmds.length > n) { executed.set(key, cmds.length); handle([cmdsText(cmds.slice(n))]); return; }
+  }
+}
+
+function makeRec() {
+  if (rec) { rec.onend = rec.onerror = rec.onresult = rec.onstart = null; try { rec.abort(); } catch { /* 已經停了 */ } }
+  setListening(false);
   rec = new SR();
   rec.lang = 'zh-TW';
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 3;
+  rec.onstart = () => { session++; setListening(true); everStarted = true; lastEvent = performance.now(); };
+  rec.onaudiostart = rec.onsoundstart = rec.onspeechstart = () => { lastEvent = performance.now(); };
   rec.onresult = (e) => {
+    lastEvent = performance.now();
+    retryMs = 300;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
-      if (!r.isFinal) { if (!speaking()) toast(`🎤 ${r[0].transcript}…`, 'interim'); continue; }
-      handle([...r].map((a) => a.transcript.trim()).filter(Boolean));
+      const key = `${session}:${i}`;
+      if (r.isFinal) {
+        clearTimeout(interimTimer);
+        runFrom(key, [...r].map((a) => a.transcript.trim()).filter(Boolean));
+        continue;
+      }
+      // 暫定結果：有背景音樂、雷聲時，瀏覽器常常一直等不到「說完了」，最後結果遲遲不來。
+      // 暫定的文字停住 0.7 秒、而且是明確的指令（有說開／關，或是放大、回家這類動作）就先執行
+      const t = r[0].transcript.trim();
+      if (!speaking()) toast(`🎤 ${t}…`, 'interim');
+      const clear = parse(t).filter((c) => c.act !== 'toggle' || ONCE.has(c.id));
+      if (clear.length > (executed.get(key) ?? 0)) {
+        clearTimeout(interimTimer);
+        interimTimer = setTimeout(() => runFrom(key, [t]), 700);
+      }
     }
-    retryMs = 300;
   };
   rec.onerror = (e) => {
+    lastEvent = performance.now();
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      setVoice(false);
-      toast('🎤 麥克風被瀏覽器擋住了：網址列左邊的鎖頭 → 允許麥克風，再按一次「音控」', 'err');
+      if (!everStarted) {
+        setVoice(false);
+        toast('🎤 麥克風被瀏覽器擋住了：網址列左邊的鎖頭 → 允許麥克風，再按一次「音控」', 'err', 6000);
+      } else retryMs = 3000; // 用過了才被擋，多半是分頁在背景，等一下再試
     } else if (e.error === 'network') {
       retryMs = 5000;
       toast('🎤 語音辨識要連網路（Chrome／Edge 用線上服務），5 秒後重試', 'err');
     } else if (e.error === 'audio-capture') {
-      setVoice(false);
-      toast('🎤 找不到麥克風', 'err');
+      retryMs = 5000;
+      toast('🎤 抓不到麥克風（被其他程式占用或拔掉了？），5 秒後重試', 'err');
     }
+    // no-speech（一陣子沒人說話）、aborted（自己重新開始）不用處理，onend 會接著重新開始
   };
-  // Chrome 安靜一陣子就會自己停，開著的話重新開始聽
-  rec.onend = () => { if (on) setTimeout(() => { if (on) try { rec.start(); } catch { /* 已經在聽 */ } }, retryMs); };
-  try { rec.start(); } catch { /* 已經在聽 */ }
+  // 瀏覽器安靜一陣子、或連線一段時間就會自己停，開著的話重新開始聽
+  rec.onend = () => { setListening(false); scheduleRestart(); };
 }
+
+function scheduleRestart(ms = retryMs) {
+  clearTimeout(restartTimer);
+  if (!on) return;
+  restartTimer = setTimeout(() => {
+    if (!on || listening || document.hidden) return; // 分頁在背景時等回到前景（visibilitychange）
+    lastTry = performance.now();
+    try { rec.start(); } catch {
+      // 舊的辨識物件卡住了（InvalidStateError 之類）：整個換新的
+      makeRec();
+      try { rec.start(); } catch { /* 看門狗會再試 */ }
+    }
+  }, ms);
+}
+
+// 看門狗：開著卻沒在聽（重新開始失敗、onend 沒觸發）就重來；在聽但 40 秒沒有任何聲音事件就重開一輪
+setInterval(() => {
+  if (!on || !rec || document.hidden) return;
+  const now = performance.now();
+  if (!listening && now - lastTry > 4000) scheduleRestart(0);
+  else if (listening && now - lastEvent > 40000) { lastEvent = now; try { rec.abort(); } catch { /* onend 會重新開始 */ } }
+}, 2000);
+document.addEventListener('visibilitychange', () => { if (on && !document.hidden && !listening) scheduleRestart(0); });
 
 export function setVoice(next) {
   if (next && !SR) { toast('🎤 這個瀏覽器不支援語音辨識，請用 Chrome 或 Edge', 'err'); next = false; }
@@ -241,8 +469,18 @@ export function setVoice(next) {
   localStorage.setItem('voice-enabled', on ? '1' : '0');
   $('voice-toggle')?.setAttribute('aria-pressed', String(on));
   document.body.classList.toggle('voice-on', on);
-  if (on) { if (!rec) start(); else try { rec.start(); } catch { /* 已經在聽 */ } toast('🎤 音控開了：說「齒輪開」「月球開」「星鏈關」…', 'ok'); }
-  else if (rec) { rec.onend = null; rec.abort(); rec = null; }
+  clearTimeout(restartTimer);
+  if (on) {
+    retryMs = 300;
+    if (!rec) makeRec();
+    scheduleRestart(0);
+    toast('🎤 音控開了：說「齒輪開」「月球開」「星鏈關」…', 'ok');
+  } else if (rec) {
+    rec.onend = null;
+    try { rec.abort(); } catch { /* 已經停了 */ }
+    rec = null;
+    setListening(false);
+  }
 }
 
 const btn = $('voice-toggle');

@@ -653,8 +653,66 @@ function serveStatic(pathname, res) {
   });
 }
 
+// 音控「全螢幕」：網頁不能自己進入 F11 全螢幕（語音、模擬的點擊都不算使用者操作），
+// 所以由這台電腦上的伺服器用 Windows 的 WScript.Shell.SendKeys 按一下真的 F11（送到目前在最前面的視窗，
+// 網頁只在自己是焦點視窗時才呼叫）。只接受 POST、只按 F11、只接受本機自己這個網頁發出的請求：
+// Host／Origin 要是 localhost 或 127.0.0.1（擋 DNS rebinding 和其他網站），還要自訂標頭 X-Kolob（其他網站送不出來，會卡在 CORS 預檢）
+let f11Busy = false;
+function sameLocalOrigin(req) {
+  const host = req.headers.host ?? '';
+  const okHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+  return okHost && req.headers.origin === `http://${host}` && req.headers['x-kolob'] === '1';
+}
+function pressF11(req, res) {
+  if (!sameLocalOrigin(req)) { sendJson(res, 403, { error: 'forbidden' }); return; }
+  if (process.platform !== 'win32') { sendJson(res, 501, { error: '只支援 Windows' }); return; }
+  if (f11Busy) { sendJson(res, 429, { error: 'busy' }); return; }
+  f11Busy = true;
+  const { execFile } = require('child_process');
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "(New-Object -ComObject WScript.Shell).SendKeys('{F11}')"],
+    { windowsHide: true, timeout: 10000 }, (err) => {
+      setTimeout(() => { f11Busy = false; }, 800); // 連按兩次會開了又關
+      sendJson(res, err ? 500 : 200, err ? { error: '按 F11 失敗' } : { ok: true });
+    });
+}
+
+// 音控「關機」「關閉程式」（網頁那邊要先說一次、再說「確定」才會呼叫）。和 F11 一樣只接受本機這個網頁的 POST。
+// POWER_DRY=1（測試用）：只回應、不真的關機或結束，免得測試時把電腦關掉
+const POWER_DRY = process.env.POWER_DRY === '1';
+const SHUTDOWN_SEC = 60;
+function powerCmd(req, res, action) {
+  if (!sameLocalOrigin(req)) { sendJson(res, 403, { error: 'forbidden' }); return; }
+  if (process.platform !== 'win32' && action !== 'quit') { sendJson(res, 501, { error: '只支援 Windows' }); return; }
+  if (POWER_DRY) { console.log(`[POWER_DRY] ${action}`); sendJson(res, 200, { ok: true, dry: true, seconds: SHUTDOWN_SEC }); return; }
+  const { execFile } = require('child_process');
+  if (action === 'shutdown' || action === 'cancel') {
+    // shutdown /s /t 60：60 秒後關機（Windows 會跳出通知），期間 shutdown /a 可以取消；
+    // 不加 /f，有沒存檔的程式時 Windows 會等使用者處理
+    const args = action === 'shutdown'
+      ? ['/s', '/t', String(SHUTDOWN_SEC), '/c', `奔向口拉卜：音控關機，${SHUTDOWN_SEC} 秒後關機（說「取消關機」或執行 shutdown /a 取消）`]
+      : ['/a'];
+    execFile('shutdown.exe', args, { windowsHide: true, timeout: 10000 }, (err) => {
+      // 取消時本來就沒有排定的關機，shutdown /a 會回錯誤（1116），當成成功
+      if (err && action === 'shutdown') sendJson(res, 500, { error: '關機指令失敗' });
+      else sendJson(res, 200, { ok: true, seconds: SHUTDOWN_SEC });
+    });
+    return;
+  }
+  // 關閉程式：先回應，按 Ctrl+W 關掉網頁（網頁只在自己是焦點視窗時呼叫），再結束伺服器
+  sendJson(res, 200, { ok: true });
+  console.log('音控：關閉程式');
+  const done = () => { server.close(); setTimeout(() => process.exit(0), 300); };
+  if (process.platform !== 'win32') { setTimeout(done, 500); return; }
+  setTimeout(() => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "(New-Object -ComObject WScript.Shell).SendKeys('^w')"],
+    { windowsHide: true, timeout: 10000 }, done), 600);
+}
+
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
+  if (pathname === '/api/f11' && req.method === 'POST') { pressF11(req, res); return; }
+  if (pathname === '/api/shutdown' && req.method === 'POST') { powerCmd(req, res, 'shutdown'); return; }
+  if (pathname === '/api/shutdown-cancel' && req.method === 'POST') { powerCmd(req, res, 'cancel'); return; }
+  if (pathname === '/api/quit' && req.method === 'POST') { powerCmd(req, res, 'quit'); return; }
   if (req.method !== 'GET') { res.writeHead(405).end(); return; }
 
   if (pathname === '/api/config') {

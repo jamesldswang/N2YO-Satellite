@@ -213,6 +213,9 @@ skyGrid.visible = false;
 const ALTAZ_KEY = 'altaz-enabled';
 let altAzOn = true;
 const altAzLines = [];
+// 黃色地平線：「地平線」開關（預設開，網址 ?horizon=0 關），月球、行星的仰望也一起
+const HORIZON_KEY = 'horizon-enabled';
+let horizonOn = true, horizonLine = null;
 scene.add(taiwanGroup, skyGrid);
 
 function skyDirection(az, el, out = new THREE.Vector3()) {
@@ -268,7 +271,8 @@ function buildObserver() {
     const ring = [];
     for (let az = 0; az <= 360; az += 3) ring.push(at(az, el));
     const l = line(ring, el === 0 ? 0xffd166 : 0x8fa6c4, el === 0 ? 0.9 : 0.3);
-    if (el) { l.visible = altAzOn; altAzLines.push(l); } // 地平線一直顯示，仰角圈跟著「地平格線」開關
+    if (el) { l.visible = altAzOn; altAzLines.push(l); } // 仰角圈跟著「地平格線」開關
+    else { l.visible = horizonOn; horizonLine = l; } // 黃色地平線跟著「地平線」開關
     skyGrid.add(l);
   }
   for (let az = 0; az < 360; az += 45) {
@@ -894,6 +898,19 @@ function endFly() {
 canvas.addEventListener('pointerdown', endFly);
 canvas.addEventListener('wheel', endFly, { passive: true });
 
+// 音控「My Home／Go home／回家／home」：從任何畫面回到地球、停止自轉、打開地標和邊框，
+// 慢慢（GO_HOME_FLY_MS）飛到家上空最低高度（看得到房子的航照）
+const GO_HOME_FLY_MS = 10000;
+function goHome() {
+  if (!homePos) return false;
+  if (otherView()) $('earth-view').click(); // 和按「地球」一樣（含換地球的音樂）
+  if (spin) setSpin(false); // 自轉時鏡頭會一直繞著轉，飛不到家
+  if (!landmarksOn) setLandmarks(true);
+  if (!bordersOn) setBorders(true);
+  flyTo(homePos, CLOSE_MIN_KM, GO_HOME_FLY_MS);
+  return true;
+}
+
 function homeSpace() {
   endFly();
   tilt = heading = 0;
@@ -956,7 +973,7 @@ function updateHint() {
     const known = [...sats.values()].filter((s) => s.state);
     text = known.length && !known.some((s) => s.state.el > 0)
       ? `目前清單中沒有衛星在${observer.name}的地平線上`
-      : `拖曳轉動視線・滾輪縮放・黃色圓為地平線${altAzOn ? '，淺色圓為仰角 30°、60°，斜線是每 45° 的方位' : ''}・點選清單可對準衛星`;
+      : `拖曳轉動視線・滾輪縮放・${horizonOn ? '黃色圓為地平線' : '地平線已關'}${altAzOn ? '，淺色圓為仰角 30°、60°，斜線是每 45° 的方位' : ''}・點選清單可對準衛星`;
   }
   const extra = auroraHintText?.();
   if (extra) text = `${extra}・${text}`;
@@ -1078,9 +1095,9 @@ window.addEventListener('resize', resize);
 
 // Simulation controls
 const simToggle = $('sim-toggle'), simSpeed = $('sim-speed'), simRate = $('sim-rate');
-// 倍速滑桿是對數刻度：位置 0–1000 對應 1–simMaxSpeed 倍（平常 10000，每 250 格乘 10；太陽系模式 100 萬）。
+// 倍速滑桿是對數刻度：位置 0–1000 對應 1–simMaxSpeed 倍（平常 50000，約每 213 格乘 10；太陽系模式 100 萬）。
 // 取整到 2 位有效數字，顯示比較整齊
-const SIM_MAX_SPEED = 10000, SOLAR_MAX_SPEED = 1e6;
+const SIM_MAX_SPEED = 50000, SOLAR_MAX_SPEED = 1e6;
 let simMaxSpeed = SIM_MAX_SPEED;
 const stepsPerDecade = () => 1000 / Math.log10(simMaxSpeed);
 function speedFromSlider() {
@@ -1109,6 +1126,21 @@ function setSim(speed, atMs) {
   $('clock').classList.toggle('sim', on);
   for (const s of sats.values()) s.pathAt = -Infinity;
   tickSlow();
+}
+// 音控「加速／quickly／speed up」「減速／slowly／slow down」：倍速 ×2 或 ÷2（滑桿跟著動）。
+// 即時模式下加速 = 開加速模擬（用滑桿的倍速）；放慢到 1 倍以下 = 回到即時。回傳結果文字給音控提示
+function simStep(factor) {
+  if (replay) return '回放中，請用回放列調倍速';
+  if (!sim) {
+    if (factor < 1) return '已經是即時';
+    setSim(speedFromSlider());
+    return `加速模擬 ${sim.speed.toLocaleString()}×`;
+  }
+  const next = sim.speed * factor;
+  if (next < 1) { setSim(null); return '回到即時'; }
+  simSpeed.value = sliderFor(Math.min(simMaxSpeed, next));
+  setSim(speedFromSlider());
+  return `${sim.speed.toLocaleString()}×`;
 }
 simToggle.addEventListener('click', () => setSim(sim ? null : speedFromSlider()));
 simSpeed.addEventListener('input', () => { if (sim) setSim(speedFromSlider()); });
@@ -1648,6 +1680,15 @@ function setAltAz(on) {
   updateHint();
 }
 $('altaz-toggle').addEventListener('click', () => setAltAz(!altAzOn));
+function setHorizon(on) {
+  horizonOn = on;
+  if (horizonLine) horizonLine.visible = on;
+  skyView?.setHorizon(on);
+  $('horizon-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(HORIZON_KEY, on);
+  updateHint();
+}
+$('horizon-toggle').addEventListener('click', () => setHorizon(!horizonOn));
 
 // 「軌道」「邊框」「地標」開關，記在 localStorage（'0' = 關），網址 ?orbits=0、?borders=0、?landmarks=0 也能關
 function saveToggle(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* optional */ } }
@@ -2208,15 +2249,25 @@ function setMusic(on, track = 'kolob') {
   f.allow = 'autoplay; encrypted-media; picture-in-picture';
   f.referrerPolicy = 'strict-origin-when-cross-origin';
   f.title = title;
+  // 自動播放偶爾沒開始（播放器還沒準備好、或是語音切換時頁面還沒被點過）：載入後補送幾次 playVideo
+  f.addEventListener('load', () => { for (const t of [500, 1500, 3500]) setTimeout(() => postPlay(f), t); });
   box.append(f);
+  if (!navigator.userActivation?.hasBeenActive) {
+    addEventListener('pointerdown', kickMusic, true);
+    addEventListener('keydown', kickMusic, true);
+  }
 }
-// 按畫面按鈕進入時呼叫（按鈕是使用者操作，瀏覽器才允許有聲音的自動播放；拉遠自動切換的不播）。
-// 沒在播、或正在播的是別的畫面自動開的，就換成這個畫面的音樂
+function postPlay(f) {
+  f?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+}
+// 按畫面按鈕（或音控）進入時呼叫（拉遠自動切換的不播）：換成這個畫面的音樂。
+// 自己按「♪ 音樂」開的也跟著換曲（以前不換，音控切畫面時看起來像音樂沒切換），但仍然算手動開的，離開畫面不關
 function sceneMusic(scene) {
   const track = SCENE_TRACK[scene];
-  if (!track || !($('music-box').hidden || musicFrom)) return;
+  if (!track) return;
+  const manual = !$('music-box').hidden && !musicFrom;
   if (musicTrack !== track) setMusic(true, track);
-  musicFrom = scene;
+  musicFrom = manual ? null : scene;
 }
 // 離開畫面時呼叫：音樂是這個畫面自動開的就關掉
 function leaveSceneMusic(scene) {
@@ -2227,8 +2278,7 @@ function leaveSceneMusic(scene) {
 function kickMusic() {
   removeEventListener('pointerdown', kickMusic, true);
   removeEventListener('keydown', kickMusic, true);
-  const f = $('music-frame').querySelector('iframe');
-  f?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+  postPlay($('music-frame').querySelector('iframe'));
 }
 function startupMusic() {
   if (otherView() || new URLSearchParams(location.search).get('music') === '0') return;
@@ -2362,7 +2412,7 @@ function placeSunMoonLabels() {
 
 // 太陽系示意模式（solar-system.js）：獨立的場景和鏡頭，地球畫面的東西全部隱藏，退出時原樣回來。
 // 行星公轉很慢，所以倍速上限提高到 SOLAR_MAX_SPEED；還在即時的話自動開 SOLAR_SIM_SPEED 倍（地球約 5 分鐘一圈），
-// 退出時如果倍速是這裡開的（而且沒改過）就回到原本的倍速（地球自轉開著就回 200 倍，不然回到即時），上限降回 10000。
+// 退出時如果倍速是這裡開的（而且沒改過）就回到原本的倍速（地球自轉開著就回 200 倍，不然回到即時），上限降回 SIM_MAX_SPEED（5 萬）。
 const SOLAR_SIM_SPEED = 1e5;
 let solarStartedSim = false, solarPrevSpeed = null; // 自動開加速前滑桿的倍速
 function setSolar(on) {
@@ -2407,7 +2457,7 @@ function setSolar(on) {
 $('solar-toggle').addEventListener('click', () => {
   const on = !solarOn();
   setSolar(on);
-  if (on) sceneMusic('solar');
+  if (on) { solar.resetView(); sceneMusic('solar'); } // 每次進入都從起始鏡頭（整個太陽系置中）開始
 });
 
 // 地球畫面拉遠到離地 SOLAR_AUTO_KM 以上就自動切到太陽系。切過去前先把鏡頭拉回 SOLAR_BACK_KM，
@@ -2530,6 +2580,7 @@ function syncSky() {
   if (want) {
     skyView ??= new SkyView(canvas, earthUniforms.dayMap);
     skyView.setAltAz(altAzOn);
+    skyView.setHorizon(horizonOn);
     skyView.resize(window.innerWidth, window.innerHeight);
     if (skyView.body !== want) skyView.setBody(want);
   }
@@ -2566,10 +2617,19 @@ $('sky-body').addEventListener('change', (e) => {
   else { skyPlanet = id; setSolar(true); }
   syncSky();
 });
-$('earth-view').addEventListener('click', () => { setSolar(false); setLunar(false); updateSceneButtons(); sceneMusic('earth'); });
+// 按「地球」（或音控）：回到地球的太空俯瞰，鏡頭重置成台灣在中央的起始大小（離地約 1.5 萬 km）
+$('earth-view').addEventListener('click', () => {
+  setSolar(false); setLunar(false);
+  if (view !== 'space') setView('space');
+  homeSpace();
+  syncSky();
+  updateSceneButtons();
+  sceneMusic('earth');
+});
 
 // 自轉時用最高倍速 10000 倍：月球約 3.9 分鐘轉一圈（每秒 1.5°）、地球約 8.6 秒一圈、LRO 約 0.7 秒繞一圈
-const LUNAR_SIM_SPEED = 60, LUNAR_SPIN_SPEED = SIM_MAX_SPEED;
+// 不跟著 SIM_MAX_SPEED（5 萬倍時一段 4 天的星曆 7 秒就用完，抓一段要約 5 秒，會跟不上）
+const LUNAR_SIM_SPEED = 60, LUNAR_SPIN_SPEED = 10000;
 let lunarSpinPrev = null; // 自轉拉到最高倍速之前的倍速
 function raiseLunarSpinSpeed() {
   if (replay || (sim && sim.speed >= LUNAR_SPIN_SPEED)) return;
@@ -2648,7 +2708,7 @@ function setLunar(on) {
 $('lunar-toggle').addEventListener('click', () => {
   const on = !lunarOn();
   setLunar(on);
-  if (on) sceneMusic('lunar');
+  if (on) { lunar.resetView(); sceneMusic('lunar'); } // 每次進入都從起始鏡頭（月球置中、太陽那側）開始
 });
 
 // ---------- 回放 ----------
@@ -2834,9 +2894,19 @@ function applyTilt() {
   camera.updateMatrixWorld();
 }
 
+const MOON_KM = 1737.4;
 function renderAltitude() {
   let text = '';
-  if (view === 'space') {
+  if (lunarOn() && !skyOn()) {
+    // 月球視角：鏡頭離月面的高度（場景單位 1 = 月球半徑，月球在原點）
+    const altKm = (lunar.camera.position.length() - 1) * MOON_KM;
+    text = `鏡頭離月面 ${altKm < 100 ? altKm.toFixed(1) : Math.round(altKm).toLocaleString()} km`;
+  } else if (solarOn() && !skyOn()) {
+    // 太陽系：鏡頭離太陽的距離。畫面是開根號比例，用同一個比例換回 AU（和行星的距離可以直接比）
+    const au = solar.cameraAu();
+    const yi = au * 1.496; // 1 AU ≈ 1.496 億 km
+    text = `鏡頭離太陽 ${au < 10 ? au.toFixed(2) : au.toFixed(1)} AU（約 ${yi < 100 ? yi.toFixed(1) : Math.round(yi).toLocaleString()} 億 km）`;
+  } else if (view === 'space' && !otherView()) {
     const altKm = (camera.position.length() - 1) * EARTH_KM;
     text = `鏡頭高度 ${altKm < 100 ? altKm.toFixed(1) : Math.round(altKm).toLocaleString()} km`;
     if (tilt > 0.5 * DEG) {
@@ -2889,6 +2959,7 @@ function frame() {
     skyView.update(ms);
     renderConstellations();
     renderSkyMarks();
+    renderAltitude(); // 月球、行星仰望沒有鏡頭高度（清空，才不會留著月球視角的高度）
     renderer.render(skyView.scene, skyView.camera);
     requestAnimationFrame(frame);
     return;
@@ -2897,6 +2968,7 @@ function frame() {
     solar.update(ms);
     renderConstellations();
     renderSkyMarks();
+    renderAltitude();
     renderer.render(solar.scene, solar.camera);
     requestAnimationFrame(frame);
     return;
@@ -2907,6 +2979,7 @@ function frame() {
     if (meteorsOn || lunarFlashes) (lunarFlashes ??= new ImpactFlashes(lunar.moon)).update(ms, lunar.camera.position, lunar.sunDir, meteorsOn, renderer.getPixelRatio());
     renderConstellations();
     renderSkyMarks();
+    renderAltitude();
     renderer.render(lunar.scene, lunar.camera);
     requestAnimationFrame(frame);
     return;
@@ -3067,6 +3140,7 @@ async function start() {
   let altAzStart = params.get('altaz') !== '0';
   if (!params.has('altaz')) try { if (localStorage.getItem(ALTAZ_KEY) === '0') altAzStart = false; } catch { /* optional */ }
   setAltAz(altAzStart);
+  setHorizon(loadToggle(HORIZON_KEY, 'horizon'));
   if (gridOn) setGraticule(true);
   setSats(loadToggle(SATS_KEY, 'sats'));
   setOrbits(loadToggle(ORBITS_KEY, 'orbits'));
@@ -3121,3 +3195,6 @@ start().catch((err) => {
   n.hidden = false;
   n.textContent = `啟動失敗：${err.message}`;
 });
+
+// 給 voice.js（音控）用的功能
+window.kolob = { goHome, simStep };

@@ -67,13 +67,13 @@ export class SolarSystem {
     this.on = false;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 4000);
-    this.camera.position.set(0, 48, 70);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN; // 按住滾輪拖曳 = 平移（和右鍵一樣）
     this.controls.minDistance = 2;
     this.controls.maxDistance = 260;
     this.controls.enabled = false;
+    this.resetView();
 
     this.stars = makeStarSky('textures');
     this.stars.rotation.x = ECLIPTIC_TILT; // 黃道座標
@@ -157,6 +157,18 @@ export class SolarSystem {
     el.textContent = text;
     this.labelsEl.append(el);
     return el;
+  }
+
+  // 鏡頭離太陽多遠（AU）：畫面距離 = SCALE × √AU，倒回去換算（和行星位置同一個開根號比例）
+  cameraAu() {
+    return (this.camera.position.length() / SCALE) ** 2;
+  }
+
+  // 起始鏡頭：太陽在中央、斜上方看整個太陽系（按「太陽系」進入時都回到這裡）
+  resetView() {
+    this.camera.position.set(0, 24, 35); // 距離是原本 (0, 48, 70) 的一半，畫面大一倍
+    this.controls.target.set(0, 0, 0);
+    this.controls.update();
   }
 
   setOn(on) {

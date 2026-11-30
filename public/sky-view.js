@@ -149,7 +149,7 @@ export class SkyView {
       }
       return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     };
-    // 地平座標格線（app.js「地平格線」開關，setAltAz）：仰角 30°、60° 的圈和每 45° 的方位線；黃色地平線一直顯示
+    // 地平座標格線（app.js「地平格線」開關，setAltAz）：仰角 30°、60° 的圈和每 45° 的方位線
     this.altAzLines = [ringLine(30, 0x8fa6c4, 0.3), ringLine(60, 0x8fa6c4, 0.3)];
     for (let az = 0; az < 360; az += 45) {
       const pts = [];
@@ -159,7 +159,8 @@ export class SkyView {
       }
       this.altAzLines.push(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x8fa6c4, transparent: true, opacity: 0.22, depthWrite: false })));
     }
-    this.local.add(ringLine(0, 0xffd166, 0.9), ...this.altAzLines);
+    this.horizonLine = ringLine(0, 0xffd166, 0.9); // 黃色地平線（app.js「地平線」開關，setHorizon）
+    this.local.add(this.horizonLine, ...this.altAzLines);
     this.scene.add(this.local);
 
     // 標籤
@@ -210,6 +211,11 @@ export class SkyView {
   // app.js「地平格線」開關
   setAltAz(on) {
     for (const l of this.altAzLines) l.visible = on;
+  }
+
+  // app.js「地平線」開關
+  setHorizon(on) {
+    this.horizonLine.visible = on;
   }
 
   makeLabel(text, kind) {

@@ -130,6 +130,19 @@ export class LunarView {
     loadNext(0);
 
     this.earth = new THREE.Mesh(new THREE.SphereGeometry(EARTH_R, 64, 32), new THREE.MeshLambertMaterial({ color: 0x6f9fe0 }));
+    // 透視校正：地球在畫面邊緣（離中心 θ）時，一般透視投影會把球沿「往中心」的方向拉長 1/cos θ，
+    // 畫面角落的地球看起來是橢圓（使用者回報「地球有時變形」）。在 vertex shader 沿那個方向先壓成 cos θ 倍，
+    // 畫出來就是正圓（同 sun-moon.js 仰望時的月亮）；法線不壓，明暗不變
+    this.earthSquash = { squashDir: { value: new THREE.Vector3(1, 0, 0) }, squash: { value: 1 }, squashCenter: { value: new THREE.Vector3() } };
+    this.earth.material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.earthSquash);
+      shader.vertexShader = 'uniform vec3 squashDir; uniform float squash; uniform vec3 squashCenter;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+        vec4 sqW = modelMatrix * vec4(transformed, 1.0);
+        vec3 sqD = sqW.xyz - squashCenter;
+        sqW.xyz = squashCenter + sqD + squashDir * ((squash - 1.0) * dot(sqD, squashDir));
+        vec4 mvPosition = viewMatrix * sqW;
+        gl_Position = projectionMatrix * mvPosition;`);
+    };
     this.earth.visible = false;
     this.scene.add(this.earth);
 
@@ -341,7 +354,7 @@ export class LunarView {
     if (side.lengthSq() < 1e-6) side = new THREE.Vector3(0, 1, 0).cross(s);
     side.normalize();
     const dir = s.clone().multiplyScalar(Math.cos(50 * DEG)).addScaledVector(side, -Math.sin(50 * DEG)).add(new THREE.Vector3(0, 0.25, 0)).normalize();
-    this.camera.position.copy(dir.multiplyScalar(9));
+    this.camera.position.copy(dir.multiplyScalar(4.5)); // 離月心 4.5 個月球半徑（原本 9，使用者要大一倍）
     this.controls.target.set(0, 0, 0);
     this.controls.update();
     this.placed = true;
@@ -405,6 +418,15 @@ export class LunarView {
     if (this.earth.visible) {
       const px = (2 * EARTH_R) / (this.camera.position.distanceTo(this.earthPos) * pxScale);
       this.earth.scale.setScalar(Math.max(1, EARTH_MIN_PX / px));
+      // 透視校正（見建構子）：沿「和視線垂直、指向畫面中心」的方向壓成 cos θ 倍
+      const sq = this.earthSquash;
+      sq.squash.value = 1;
+      sq.squashCenter.value.copy(this.earthPos);
+      const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+      const d = this.earthPos.clone().sub(this.camera.position).normalize();
+      const c = fwd.dot(d);
+      const t = fwd.addScaledVector(d, -c);
+      if (c > 0.15 && t.lengthSq() > 1e-8) { sq.squashDir.value.copy(t.normalize()); sq.squash.value = c; }
     }
   }
 

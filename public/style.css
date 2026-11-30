@@ -58,7 +58,7 @@ body.solar #sky-marks { display: none; }
 @keyframes neon-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
 #const-tip .tip-month { color: #ffd479; }
 #const-tip .tip-traits { color: #ff9ad5; }
-body.solar #labels, body.solar #altitude, body.lunar #labels, body.lunar #altitude { display: none; }
+body.solar #labels, body.lunar #labels { display: none; } /* 月球視角顯示鏡頭離月面的高度、太陽系顯示離太陽的距離 */
 .label.lunar-label { margin: -9px 0 0 0; pointer-events: none; cursor: default; color: #c9d3e0; text-shadow: 0 0 3px #000, 0 0 6px #000; }
 .label.lunar-label.sun { color: #ffd76a; }
 .label.lunar-label.earth { color: #8fc0ff; font-weight: 600; }
@@ -160,7 +160,7 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 #orbits-toggle[aria-pressed="true"], #borders-toggle[aria-pressed="true"], #landmarks-toggle[aria-pressed="true"], #names-toggle[aria-pressed="true"], #shade-toggle[aria-pressed="true"],
 #sats-toggle[aria-pressed="true"], #milkyway-toggle[aria-pressed="true"], #const-toggle[aria-pressed="true"],
 #meteors-toggle[aria-pressed="true"], #comets-toggle[aria-pressed="true"], #altaz-toggle[aria-pressed="true"], #storm-toggle[aria-pressed="true"], #geomag-toggle[aria-pressed="true"], #aurora-toggle[aria-pressed="true"],
-#grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"], #music-toggle[aria-pressed="true"], #voice-toggle[aria-pressed="true"], #hint-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
+#grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"], #music-toggle[aria-pressed="true"], #voice-toggle[aria-pressed="true"], #hint-toggle[aria-pressed="true"], #horizon-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
 #clouds-info.stale, #weather-info.stale { color: var(--accent); }
 #clouds-info.forecast { color: #9fd3ff; }
 #weather-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--muted); font-size: 11px; }
@@ -369,6 +369,9 @@ body.skyview #hint { color: #e8eef7; text-shadow: 0 1px 3px #000, 0 0 6px #000; 
 body.voice-on #settings-toggle::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%;
   background: #ff4d4f; box-shadow: 0 0 6px #ff4d4f; animation: voice-pulse 1.6s ease-in-out infinite; }
 @keyframes voice-pulse { 50% { opacity: .35; } }
+/* 音控開著但麥克風暫時沒在聽（正在重新開始、分頁在背景、出錯重試中）：灰色空心點，不閃 */
+body.voice-on:not(.voice-listening) #settings-toggle::after { width: 6px; height: 6px; background: transparent;
+  border: 2px solid #9aa4b2; box-shadow: none; animation: none; }
 #voice-toast { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: min(720px, calc(100vw - 40px));
   padding: 8px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); color: var(--text);
   font-size: 16px; text-shadow: 0 1px 2px #000; pointer-events: none; }
@@ -383,3 +386,16 @@ body.text-off :is(#labels, #const-labels, #sky-marks, #solar-labels, #lunar-labe
 body.text-off #music-box { opacity: 0; pointer-events: none; }
 body.text-off .bar { width: auto; padding: 6px; }
 body.text-off .bar :is(h1, #clock, #bar-tools) { display: none !important; }
+
+/* 音控關機／關閉程式的確認框（voice.js 建立） */
+#power-box { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 30; min-width: 360px; max-width: min(560px, calc(100vw - 40px));
+  padding: 22px 26px; border-radius: 14px; background: var(--panel); border: 2px solid #ff6b6b; color: var(--text); text-align: center;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+#power-box[hidden] { display: none; }
+#power-box .msg { margin: 0 0 8px; font-size: 26px; font-weight: 700; }
+#power-box .sub { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
+#power-box .sub:empty { display: none; }
+#power-box .btns { display: flex; gap: 12px; justify-content: center; }
+#power-box button { font-size: 16px; padding: 8px 18px; }
+#power-box .ok { background: #ff6b6b; color: #fff; border-color: #ff6b6b; font-weight: 700; }
+#power-box .ok[hidden] { display: none; }
