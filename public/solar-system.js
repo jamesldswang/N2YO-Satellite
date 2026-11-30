@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PLANETS, planetPosition, planetOrbit } from './planets.js';
 import { moonEcliptic } from './sun-moon.js';
 import { BODIES, bodyTexture, orientBody, makeSaturnRing } from './bodies.js';
+import { COMETS, cometPosition, cometOrbit, cometActivity, tailLengthAu, CometVisual } from './comets.js';
 
 const DEG = Math.PI / 180;
 const SCALE = 10;           // 1 AU 畫在 10 單位
@@ -128,6 +129,22 @@ export class SolarSystem {
     this.moonItem = { pos: this.moon.position, r: MOON_R, scale: 1, label: this.makeLabel('月亮 Moon', 'moon') };
     this.items.push(this.moonItem);
 
+    // 彗星（app.js「彗星」開關）：軌道線、彗核、兩條彗尾、名稱
+    this.comets = COMETS.map((c) => {
+      const vis = new CometVisual();
+      const orbit = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints(cometOrbit(c, 512).map((v) => toScene(v, new THREE.Vector3()))),
+        new THREE.LineBasicMaterial({ color: 0x7fe0d0, transparent: true, opacity: 0.3 }),
+      );
+      vis.group.visible = orbit.visible = false;
+      this.scene.add(vis.group, orbit);
+      const item = { c, vis, orbit, pos: new THREE.Vector3(), r: 0.05, scale: 1, label: this.makeLabel(`☄ ${c.name}`, 'comet'), comet: true };
+      item.label.title = `${c.en}：${c.text}`;
+      this.items.push(item);
+      return item;
+    });
+    this.showComets = false;
+
     this.orbitAt = -Infinity;
     this.showOrbits = true; // app.js「軌道」開關：行星和月球的軌道線
     this._v = new THREE.Vector3();
@@ -195,9 +212,34 @@ export class SolarSystem {
     this.moonItem.scale = minScale(this.moonItem, MOON_MIN_PX);
     this.moon.scale.setScalar(this.moonItem.scale);
 
+    this.updateComets(ms);
+
     this.controls.update();
     this.stars.position.copy(this.camera.position); // 跟著鏡頭，星星不會有視差
     this.placeLabels();
+  }
+
+  // 彗尾背向太陽；塵埃尾往軌道後方（前一天的位置那邊）偏。日心 AU 算好再換成場景座標（距離開根號）
+  updateComets(ms) {
+    const h = new THREE.Vector3(), ion = new THREE.Vector3(), dust = new THREE.Vector3(), prev = new THREE.Vector3();
+    for (const it of this.comets) {
+      it.vis.group.visible = this.showComets;
+      it.orbit.visible = this.showComets && this.showOrbits;
+      if (!this.showComets) continue;
+      const p = cometPosition(it.c, ms), q = cometPosition(it.c, ms - 864e5);
+      h.set(p.x, p.y, p.z);
+      prev.set(q.x, q.y, q.z);
+      const r = h.length();
+      const act = cometActivity(r), L = tailLengthAu(act);
+      const away = h.clone().divideScalar(r);
+      const back = prev.sub(h).normalize();
+      ion.copy(h).addScaledVector(away, L);
+      dust.copy(h).addScaledVector(away, L * 0.75).addScaledVector(back, L * 0.35);
+      toScene(h, it.pos);
+      toScene(ion, ion);
+      toScene(dust, dust);
+      it.vis.update({ head: it.pos, ionEnd: ion, dustEnd: dust, act, bright: 1, headPx: 16 });
+    }
   }
 
   orientEarth(ms) {
@@ -216,6 +258,7 @@ export class SolarSystem {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     const pxScale = (2 * Math.tan((this.camera.fov * DEG) / 2)) / Math.max(1, h);
     for (const it of this.items) {
+      if (it.comet && !this.showComets) { it.label.style.display = 'none'; continue; }
       const v = this._v.copy(it.pos).project(this.camera);
       const visible = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
       it.label.style.display = visible ? '' : 'none';

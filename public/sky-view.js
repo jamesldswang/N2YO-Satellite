@@ -144,7 +144,17 @@ export class SkyView {
       }
       return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     };
-    this.local.add(ringLine(0, 0xffd166, 0.9), ringLine(30, 0x8fa6c4, 0.3), ringLine(60, 0x8fa6c4, 0.3));
+    // 地平座標格線（app.js「地平格線」開關，setAltAz）：仰角 30°、60° 的圈和每 45° 的方位線；黃色地平線一直顯示
+    this.altAzLines = [ringLine(30, 0x8fa6c4, 0.3), ringLine(60, 0x8fa6c4, 0.3)];
+    for (let az = 0; az < 360; az += 45) {
+      const pts = [];
+      for (let el = 0; el <= 90; el += 3) {
+        const r = Math.cos(el * DEG) * (GROUND_R - 1);
+        pts.push(new THREE.Vector3(Math.sin(az * DEG) * r, Math.sin(el * DEG) * (GROUND_R - 1), -Math.cos(az * DEG) * r));
+      }
+      this.altAzLines.push(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x8fa6c4, transparent: true, opacity: 0.22, depthWrite: false })));
+    }
+    this.local.add(ringLine(0, 0xffd166, 0.9), ...this.altAzLines);
     this.scene.add(this.local);
 
     // 標籤
@@ -190,6 +200,11 @@ export class SkyView {
     this.up = new THREE.Vector3(); this.north = new THREE.Vector3(); this.east = new THREE.Vector3();
     this.info = {};   // 給 app.js 的提示列：{ sun: {el, az}, place }
     this._v = new THREE.Vector3(); this._m = new THREE.Matrix4(); this._p = new THREE.Vector3();
+  }
+
+  // app.js「地平格線」開關
+  setAltAz(on) {
+    for (const l of this.altAzLines) l.visible = on;
   }
 
   makeLabel(text, kind) {
@@ -307,7 +322,7 @@ export class SkyView {
     if (site.sky) glow = Math.max(site.glowMin ?? 0, day);
     const sky = site.sky ? new THREE.Color(0x000000).lerp(new THREE.Color(site.sky), site.cloudy ? 0.15 + 0.6 * day : day * 0.9) : new THREE.Color(0x000000);
     this.scene.background.copy(sky);
-    setSkyBrightness(this.stars, { glow, twinkle: Boolean(site.sky), time: performance.now() / 1000 });
+    setSkyBrightness(this.stars, { glow, twinkle: Boolean(site.sky), time: performance.now() / 1000, zenith: this.up });
     // 厚雲時太陽、行星也看不到
     for (const it of this.items) if (site.cloudy && it.id !== this.body) it.mesh.visible = false;
     this.sunGlow.visible = !site.cloudy;

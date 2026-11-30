@@ -96,17 +96,23 @@ export class SunMoon {
 
     this.moonUniforms = {
       map: { value: null }, sunDir: { value: new THREE.Vector3(1, 0, 0) }, ready: { value: 0 }, boost: { value: 0 },
+      // 透視校正：沿 squashDir（世界座標）壓成 squash 倍，抵消畫面邊緣的拉長（update() 依月亮離畫面中心的角度設定）
+      squashDir: { value: new THREE.Vector3(1, 0, 0) }, squash: { value: 1 },
     };
     this.moon = new THREE.Mesh(
       new THREE.SphereGeometry(MOON_KM / EARTH_KM, 64, 32),
       new THREE.ShaderMaterial({
         uniforms: this.moonUniforms,
         vertexShader: /* glsl */ `
+          uniform vec3 squashDir; uniform float squash;
           varying vec2 vUv; varying vec3 vN;
           void main() {
             vUv = uv;
-            vN = normalize(mat3(modelMatrix) * normal);
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            vN = normalize(mat3(modelMatrix) * normal); // 光影用原本的法線，壓扁不影響明暗
+            vec3 c = modelMatrix[3].xyz;
+            vec3 w = (modelMatrix * vec4(position, 1.0)).xyz - c;
+            w += squashDir * ((squash - 1.0) * dot(w, squashDir));
+            gl_Position = projectionMatrix * viewMatrix * vec4(c + w, 1.0);
           }`,
         fragmentShader: /* glsl */ `
           uniform sampler2D map; uniform vec3 sunDir; uniform float ready, boost;
@@ -195,6 +201,20 @@ export class SunMoon {
     const dist = camera.position.distanceTo(this.moonPos);
     const px = (2 * MOON_KM) / EARTH_KM / dist / pxScale;
     this.moon.scale.setScalar(Math.max(1, (sky ? MOON_MIN_PX_SKY : MOON_MIN_PX_SPACE) / px));
+    // 透視校正（只在台灣仰望）：一般透視投影離畫面中心 θ 的小球，沿「往中心」的方向會被拉長 1/cos θ 倍，
+    // 視野 70° 時畫面邊緣的月亮會變橢圓。沿那個方向先壓成 cos θ 倍，畫出來就是正圓（像天文館軟體）
+    const u = this.moonUniforms;
+    u.squash.value = 1;
+    if (sky) {
+      const fwd = camera.getWorldDirection(this._y);
+      const d = this._z.copy(this.moonPos).sub(camera.position).normalize();
+      const c = fwd.dot(d);
+      const t = fwd.addScaledVector(d, -c); // 和視線垂直、指向畫面中心的方向
+      if (c > 0.15 && t.lengthSq() > 1e-8) {
+        u.squashDir.value.copy(t.normalize());
+        u.squash.value = c;
+      }
+    }
   }
 
   updateOrbit(ms) {

@@ -6,6 +6,7 @@
 //   黃道座標的畫面（太陽系、月球）：rotation.x = −黃赤交角（ECLIPTIC_TILT），+Y 變成黃道北極。
 // - 半徑 1，用的地方自己 scale／position（通常跟著鏡頭、放在遠裁切面裡面）。
 import * as THREE from 'three';
+import { addConstellations, setConstellationGlow } from './constellations.js';
 
 const DEG = Math.PI / 180;
 export const OBLIQUITY = 23.4393 * DEG;
@@ -162,8 +163,8 @@ function starPoints(data, pixelRatio) {
     pos[i * 3 + 1] = Math.sin(dec);
     pos[i * 3 + 2] = -Math.cos(dec) * Math.sin(ra);
     const [r, g, b] = tempRgb(data[i * 4 + 3]);
-    // 往白色淡化 45%，再轉成線性（shader 最後輸出 sRGB）
-    const lin = (x) => Math.pow(x * 0.55 + 0.45, 2.2);
+    // 原色轉成線性（shader 最後輸出 sRGB）；要淡化多少、加多少飽和度由 shader 依亮度決定（天文館式的星色）
+    const lin = (x) => Math.pow(x, 2.2);
     col.set([lin(r), lin(g), lin(b)], i * 3);
     mag[i] = data[i * 4 + 2];
   }
@@ -178,35 +179,64 @@ function starPoints(data, pixelRatio) {
       gain: { value: 1 },
       time: { value: 0 },
       twinkle: { value: 0 },   // 有大氣的地面仰望才閃爍
+      colorAmt: { value: 1 },  // 星色強度（0 = 全白，1 = 天文館式加強）
+      zenith: { value: new THREE.Vector3() }, // 觀測點天頂（星空 Group 的座標）；零向量 = 不知道，閃爍不分高低
     },
     vertexShader: /* glsl */`
       attribute vec3 color;
       attribute float mag;
       uniform float pixelRatio, limit, time, twinkle;
+      uniform vec3 zenith;
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vBright;
+      varying vec3 vScint;
+      float hash1(float n) { return fract(sin(n) * 43758.5453); }
+      // 平滑的一維隨機雜訊（時間上不規則、沒有固定節奏）
+      float vnoise(float x) { float i = floor(x), f = fract(x); return mix(hash1(i), hash1(i + 1.0), f * f * (3.0 - 2.0 * f)); }
       void main() {
+        // 亮的星（4 等以上）顏色、光暈比較明顯；暗星只有淡淡的顏色
+        vBright = clamp((4.0 - mag) / 3.5, 0.0, 1.0);
         // 亮度 ∝ 10^(-0.4 m)；大小只隨亮度的 1/4 次方變（不然一等星會大到像月亮）
         float flux = pow(10.0, -0.4 * (mag - 1.0));
-        float size = clamp(3.0 * pow(flux, 0.25) + 1.2, 1.8, 10.0);
+        float size = clamp(3.0 * pow(flux, 0.25) + 1.2, 1.8, 10.0) * (1.0 + 0.8 * vBright); // 亮星畫大一點，光暈才看得出顏色
         float a = clamp(pow(10.0, -0.4 * (mag - limit + 1.2)) * 3.0, 0.0, 1.0);
         a *= 1.0 - smoothstep(limit - 0.4, limit + 0.3, mag);
-        float tw = 1.0 + twinkle * 0.22 * sin(time * (3.0 + fract(position.x * 91.7) * 4.0) + position.y * 400.0);
+        // 閃爍（大氣湍流）：兩層不同速度的隨機雜訊；越接近地平線（光走過的大氣越厚）閃得越厲害，天頂幾乎不閃
+        float seed = fract(sin(dot(position, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 1000.0;
+        float h = dot(zenith, zenith) > 0.5 ? max(dot(position, zenith), 0.0) : 0.5;
+        float air = pow(1.0 - h, 2.5);
+        float amp = twinkle * mix(0.08, 0.75, air);
+        float n = vnoise(time * 7.0 + seed) * 0.6 + vnoise(time * 19.0 + seed * 1.7) * 0.4;
+        float tw = max(0.15, 1.0 + amp * (n - 0.5) * 2.2);
+        // 低空的亮星：大氣色散，顏色在紅、綠、藍之間亂跳（天狼星在冬天低空最明顯）
+        float cs = twinkle * air * vBright;
+        vScint = vec3(vnoise(time * 11.0 + seed * 2.3), vnoise(time * 11.0 + seed * 3.1), vnoise(time * 11.0 + seed * 4.7)) - 0.5;
+        vScint *= cs * 1.4;
         vColor = color;
         vAlpha = a * tw;
         gl_PointSize = size * pixelRatio;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */`
-      uniform float gain;
+      uniform float gain, colorAmt;
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vBright;
+      varying vec3 vScint;
       void main() {
         vec2 p = gl_PointCoord * 2.0 - 1.0;
         float r2 = dot(p, p);
         if (r2 > 1.0) discard;
-        float core = exp(-r2 * 4.0), halo = exp(-r2 * 1.5) * 0.3;
-        gl_FragColor = vec4(vColor * gain, (core + halo) * vAlpha * gain);
+        // 星色：溫度的顏色再加飽和（亮星加多一點），中心偏白、外圍光暈帶顏色，像天文館的投影
+        float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
+        vec3 tint = max(mix(vec3(lum), vColor, 1.6 + 1.4 * vBright), 0.0);
+        tint /= max(max(tint.r, max(tint.g, tint.b)), 1e-3);              // 最亮的通道 = 1
+        tint = mix(vec3(1.0), tint, colorAmt * (0.45 + 0.55 * vBright));   // 暗星只淡淡上色
+        float core = exp(-r2 * 5.0), halo = exp(-r2 * 1.6) * (0.3 + 0.35 * vBright);
+        vec3 col = (core * mix(tint, vec3(1.0), 0.25) + halo * tint) / (core + halo);
+        col = max(col * (1.0 + vScint), 0.0); // 閃爍時的顏色跳動
+        gl_FragColor = vec4(col * gain, (core + halo) * vAlpha * gain);
         #include <colorspace_fragment>
       }`,
     // 透明物件在不透明物件之後才畫，所以要 depthTest，才會被地球、月球擋住
@@ -218,6 +248,17 @@ function starPoints(data, pixelRatio) {
   return pts;
 }
 
+// 銀河開關（銀河照片＋星塵，不含星表的真實星星）：所有畫面的星空一起開關，之後才建的星空（月球、太陽系視角）也套用
+let milkyWayOn = true;
+const skies = new Set();
+function applyMilkyWay(group) {
+  for (const k of ['milkyWay', 'dust']) if (group.userData[k]) group.userData[k].visible = milkyWayOn;
+}
+export function setMilkyWay(on) {
+  milkyWayOn = on;
+  for (const g of skies) applyMilkyWay(g);
+}
+
 // texBase：貼圖資料夾（'textures'）。星表非同步載入，載好前只有銀河。
 export function makeStarSky(texBase = 'textures', { milkyWay: withMilkyWay = true } = {}) {
   const group = new THREE.Group();
@@ -225,8 +266,11 @@ export function makeStarSky(texBase = 'textures', { milkyWay: withMilkyWay = tru
   if (withMilkyWay) {
     group.add(group.userData.milkyWay = milkyWay(`${texBase}/milkyway_eso_4096.jpg`));
     group.add(group.userData.dust = starDust(Math.min(window.devicePixelRatio || 1, 2)));
+    applyMilkyWay(group);
+    skies.add(group);
   }
   group.userData.points = null;
+  addConstellations(group); // 星座連線（constellations.js，開關在那邊）
   loadStars().then(({ data }) => {
     if (!data?.length) return;
     const pts = starPoints(data, Math.min(window.devicePixelRatio || 1, 2));
@@ -237,8 +281,11 @@ export function makeStarSky(texBase = 'textures', { milkyWay: withMilkyWay = tru
 }
 
 // 天空亮度：0 = 全黑的太空，1 = 白天（看不到星星）。地面仰望時依太陽仰角設定；twinkle：是否閃爍
-export function setSkyBrightness(group, { glow = 0, twinkle = false, time = 0 } = {}) {
-  group.userData.pending = { glow, twinkle, time };
+// zenith：觀測點天頂的世界方向（給了的話，越接近地平線的星星閃得越厲害）
+const _q = new THREE.Quaternion();
+export function setSkyBrightness(group, { glow = 0, twinkle = false, time = 0, zenith = null } = {}) {
+  group.userData.pending = { glow, twinkle, time, zenith };
+  setConstellationGlow(group, glow);
   const pts = group.userData.points;
   const mw = group.userData.milkyWay;
   if (mw) mw.material.uniforms.gain.value = Math.max(0, 1 - glow * 3);
@@ -249,5 +296,7 @@ export function setSkyBrightness(group, { glow = 0, twinkle = false, time = 0 } 
   u.limit.value = THREE.MathUtils.lerp(6.5, -1.5, Math.min(1, glow));
   u.gain.value = glow >= 1 ? 0 : 1;
   u.twinkle.value = twinkle ? 1 : 0;
-  u.time.value = time;
+  u.time.value = time % 10000; // 避免 shader 的浮點精度不夠
+  if (zenith) u.zenith.value.copy(zenith).applyQuaternion(group.getWorldQuaternion(_q).invert()).normalize();
+  else u.zenith.value.set(0, 0, 0);
 }

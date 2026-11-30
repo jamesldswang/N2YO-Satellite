@@ -25,13 +25,13 @@ const SUN_PX = 90;
 const MAX_DAYS = 4;         // 最多留幾天的星曆
 const OBLIQUITY = 84381.448 / 3600 * DEG;
 const COLORS = { '-85': 0xffb347, '-155': 0x6ee7a8, '-152': 0xff8fb1, '-192': 0x8fc0ff, '-193': 0xc6a0ff };
-// 追蹤清單滑鼠停留時的簡介（格式同 sat-info.js 的 satInfo()）
+// 追蹤清單滑鼠停留時的簡介（格式同 sat-info.js 的 satInfo()）；zh = 中文名稱（有的才寫，hover 時另起一行註明）
 export const LUNAR_INFO = {
-  '-85': { title: 'LRO 月球勘測軌道器', kind: 'NASA・月球測繪', norad: 35315,
+  '-85': { title: 'LRO（Lunar Reconnaissance Orbiter）', zh: '月球勘測軌道器', kind: 'NASA・月球測繪', norad: 35315,
     text: 'NASA 在 2009 年發射，用高解析度相機拍遍整個月面、量地形和溫度，阿波羅登陸點留下的足跡和儀器就是它拍到的。繞月球南北極的低軌道，約 2 小時一圈。', facts: ['2009 年發射', '繞極軌道'] },
-  '-155': { title: 'Danuri 韓國探月衛星（KPLO）', kind: '韓國 KARI・月球探測', norad: 53365,
+  '-155': { title: 'Danuri（KPLO）', zh: '達努里號（韓國探路者月球軌道器）', kind: '韓國 KARI・月球探測', norad: 53365,
     text: '南韓第一個月球探測器，2022 年發射、年底進入月球軌道。帶著 NASA 的 ShadowCam，專門拍月球兩極永遠照不到太陽的隕石坑底部，找可能藏著的水冰。', facts: ['2022 年發射', '繞極軌道'] },
-  '-152': { title: 'Chandrayaan-2 月船 2 號軌道器', kind: '印度 ISRO・月球探測', norad: 44441,
+  '-152': { title: 'Chandrayaan-2 Orbiter', zh: '月船 2 號軌道器', kind: '印度 ISRO・月球探測', norad: 44441,
     text: '印度 2019 年發射的月球軌道器（同行的維克拉姆登陸器著陸失敗，軌道器一直正常運作），繪製月面地圖、分析表面成分，也幫 2023 年月船 3 號的登陸轉傳訊號。', facts: ['2019 年發射', '繞極軌道'] },
   '-192': { title: 'ARTEMIS P1（原 THEMIS-B）', kind: 'NASA・太空物理', norad: 30581,
     text: '原本是 2007 年發射、研究極光的 THEMIS 衛星之一，2011 年改道送到月球軌道，量測太陽風和月球的交互作用。名字和 NASA 的阿提米絲登月計畫無關。很扁的橢圓軌道，約一天一圈。', facts: ['2007 年發射', '2011 年起繞月'] },
@@ -146,6 +146,7 @@ export class LunarView {
 
     const dot = dotTexture();
     this.showOrbits = true; // app.js「軌道」開關：繞月衛星的軌道線
+    this.showSats = true; // app.js「人造衛星」開關：關掉時不畫衛星（清單照常）
     this.sats = new Map(); // id -> { name, point, orbit, label, color, pos, info }
     for (const [id, color] of Object.entries(COLORS)) {
       const g = new THREE.BufferGeometry();
@@ -304,7 +305,7 @@ export class LunarView {
     for (const sat of this.sats.values()) {
       const st = this.hidden.has(sat.id) ? null : this.state(sat.id, ms);
       sat.shown = Boolean(st);
-      sat.point.visible = sat.orbit.visible = sat.model.visible = sat.shown;
+      sat.point.visible = sat.orbit.visible = sat.model.visible = sat.shown && this.showSats;
       if (!st) continue;
       sat.name = st.name;
       toScene(st.s, sat.pos);
@@ -317,7 +318,7 @@ export class LunarView {
         orb.pts.forEach((p, i) => { toScene(p, this._v); attr.setXYZ(i, this._v.x, this._v.y, this._v.z); });
         attr.needsUpdate = true;
       }
-      sat.orbit.visible = Boolean(orb) && this.showOrbits;
+      sat.orbit.visible = Boolean(orb) && this.showOrbits && this.showSats;
       sat.period = orb ? orb.period : 0;
       sat.alt = Math.hypot(st.s[0], st.s[1], st.s[2]) - MOON_KM;
       sat.speed = Math.hypot(st.s[3], st.s[4], st.s[5]);
@@ -463,7 +464,7 @@ export class LunarView {
       const scale = Math.min(worldPerPx * px, Math.max((sat.pos.length() - 1) * 1.6, 1e-4));
       m.scale.setScalar(scale);
       sat.px = scale / worldPerPx;
-      sat.point.visible = sat.px < DOT_BELOW_PX;
+      sat.point.visible = this.showSats && sat.px < DOT_BELOW_PX;
       const d = sat.pos.dot(this.sunDir);
       setModelLit(m, d > 0 || up.copy(sat.pos).addScaledVector(this.sunDir, -d).lengthSq() > 1);
     }
@@ -472,7 +473,7 @@ export class LunarView {
   placeLabels() {
     for (const sat of this.sats.values()) {
       if (sat.label.textContent !== sat.text) sat.label.textContent = sat.text;
-      this.place(sat.label, sat.pos, Math.max(7, sat.px * 0.55), sat.shown && !this.hiddenByMoon(sat.pos));
+      this.place(sat.label, sat.pos, Math.max(7, sat.px * 0.55), sat.shown && this.showSats && !this.hiddenByMoon(sat.pos));
     }
     const pxScale = (2 * Math.tan((this.camera.fov * DEG) / 2)) / Math.max(1, this.canvas.clientHeight);
     const eDist = this.camera.position.distanceTo(this.earthPos);

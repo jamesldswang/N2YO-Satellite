@@ -17,6 +17,7 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <div id="const-labels" hidden></div>
   <div id="labels" aria-hidden="true"></div>
 
   <header class="bar collapsed" id="bar">
@@ -89,12 +90,19 @@
       <section class="group">
         <h2>顯示</h2>
         <div class="grid2">
+          <button id="sats-toggle" type="button" aria-pressed="true" title="顯示人造衛星（追蹤清單的衛星、星鏈、繞月衛星的模型、名稱、軌道；關掉就全部不顯示，清單照常更新）">人造衛星</button>
           <button id="orbits-toggle" type="button" aria-pressed="true" title="顯示衛星的軌道線和尾巴">軌道</button>
           <button id="borders-toggle" type="button" aria-pressed="true" title="顯示台灣的海岸線（青色邊框）">邊框</button>
           <button id="landmarks-toggle" type="button" aria-pressed="true" title="顯示地標（My Home 水滴圖標）">地標</button>
           <button id="names-toggle" type="button" aria-pressed="true" title="顯示地名（「台灣」和 My Home 的文字）">地名</button>
           <button id="shade-toggle" type="button" aria-pressed="false" title="太陽光影增強：地球和月球的亮面更亮、暗面更暗、晨昏線更銳利；月球視角的月面看得出坑洞的陰影">光影增強</button>
+          <button id="milkyway-toggle" type="button" aria-pressed="true" title="顯示銀河（ESO 全天銀河照片和沿銀道的暗星點；真實的星星不受影響）">銀河</button>
+          <button id="const-toggle" type="button" aria-pressed="false" title="顯示星座連線和名稱（滑鼠停在名稱上看說明；黃道 12 星座有霓虹效果，說明有月份和個性特質）">星座</button>
+          <button id="meteors-toggle" type="button" aria-pressed="false" title="從台灣仰望看流星（在太空俯瞰按會自動切到仰望；流星雨期間從輻射點放射出來）">流星</button>
+          <button id="comets-toggle" type="button" aria-pressed="false" title="顯示彗星：哈雷、恩克、海爾－波普（近似軌道；太陽系畫面有軌道線，地球畫面在星空上的真實方向）。彗尾背向太陽，越靠近太陽越長（長度有放大）">彗星</button>
+          <button id="storm-toggle" type="button" aria-pressed="false" title="烏雲閃電：從台灣仰望時天空有飄動的雲層、地平線附近有霧氣，雲裡不時閃電、有時劈下帶分岔的雷電（模擬效果，不是真實天氣；在太空俯瞰按會自動切到仰望）">烏雲閃電</button>
           <button id="grid-toggle" type="button" aria-pressed="false" title="顯示經緯線（每 15° 一條虛線，本初子午線較亮；赤道紅色、北回歸線和南回歸線橘色）">經緯線</button>
+          <button id="altaz-toggle" type="button" aria-pressed="true" title="仰望時的地平座標格線：仰角 30°、60° 的圓和每 45° 的方位線（地球、月球、行星的仰望都適用；黃色地平線一直顯示）">地平格線</button>
           <button id="music-toggle" type="button" aria-pressed="false" title="背景音樂（YouTube 播放，需要網路）">♪ 音樂</button>
           <a id="esg-link" class="btn" href="esg.html" target="_blank" rel="noopener" title="衛星、太空站、地球、月球、太陽系的 ESG（環境、社會、治理）儀表板">ESG 儀表板</a>
         </div>
@@ -156,7 +164,7 @@
   </div>
 
   <div id="music-box" class="min" hidden>
-    <div class="music-head"><span>♪ If You Could Hie to Kolob — Lex de Azevedo</span>
+    <div class="music-head"><span id="music-title">♪ If You Could Hie to Kolob — Lex de Azevedo</span>
       <button id="music-min" type="button" aria-label="展開影片" title="展開影片">▴</button><button id="music-close" type="button" aria-label="關閉音樂" title="關閉音樂">✕</button></div>
     <div id="music-frame"></div>
   </div>

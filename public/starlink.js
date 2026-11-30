@@ -173,6 +173,7 @@ export class StarlinkLayer {
   // 每一幀呼叫。ms = 模擬時鐘；up = 觀測點（台灣）的單位向量；speed = 模擬倍速（即時 = 1）。
   update(ms, up, speed = 1) {
     if (!this.enabled || !this.points) return;
+    if (this.hidden) { this.points.visible = false; return; } // app.js「人造衛星」關掉（模型由 updateModels 跟著藏）
     const fast = speed > 1;
     // 定期請 Worker 重算：即時每秒一次；加速模擬時更頻繁，外插的時間才不會太長。
     const interval = fast ? 400 : 1000;

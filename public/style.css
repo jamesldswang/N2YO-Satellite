@@ -35,6 +35,25 @@ button:hover { background: rgba(255, 255, 255, .13); }
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
 #labels, #solar-labels, #lunar-labels, #sky-labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+/* 星座名稱：一般星座淡藍小字；黃道 12 星座霓虹字（--neon 由 app.js 依星座設定），名稱可以 hover 看說明 */
+#const-labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#const-labels[hidden] { display: none; }
+.const-label { position: absolute; left: 0; top: 0; font-size: 11px; color: rgba(150, 190, 240, 0.75); white-space: nowrap;
+  pointer-events: auto; cursor: help; padding: 1px 4px; text-shadow: 0 0 3px #000; user-select: none; }
+.const-label[hidden] { display: none; }
+/* 星空上的彗星、流星雨輻射點名稱（app.js renderSkyMarks） */
+#sky-marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+body.solar #sky-marks { display: none; }
+.const-label.sky-mark.comet { color: #9ff0e0; font-size: 12px; font-weight: 600; }
+.const-label.sky-mark.shower { color: #ffd479; font-size: 12px; }
+.label.solar-label.comet { color: #9ff0e0; }
+.const-label:hover { color: #fff; }
+.const-label.zodiac { font-size: 13px; font-weight: 600; color: #fff;
+  text-shadow: 0 0 2px #fff, 0 0 6px var(--neon), 0 0 12px var(--neon), 0 0 22px var(--neon);
+  animation: neon-pulse 2.4s ease-in-out infinite; }
+@keyframes neon-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
+#const-tip .tip-month { color: #ffd479; }
+#const-tip .tip-traits { color: #ff9ad5; }
 body.solar #labels, body.solar #altitude, body.lunar #labels, body.lunar #altitude { display: none; }
 .label.lunar-label { margin: -9px 0 0 0; pointer-events: none; cursor: default; color: #c9d3e0; text-shadow: 0 0 3px #000, 0 0 6px #000; }
 .label.lunar-label.sun { color: #ffd76a; }
@@ -131,6 +150,8 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 #starlink-toggle[aria-pressed="true"] { background: #d9f1ff; color: #0b1622; font-weight: 600; }
 #clouds-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
 #orbits-toggle[aria-pressed="true"], #borders-toggle[aria-pressed="true"], #landmarks-toggle[aria-pressed="true"], #names-toggle[aria-pressed="true"], #shade-toggle[aria-pressed="true"],
+#sats-toggle[aria-pressed="true"], #milkyway-toggle[aria-pressed="true"], #const-toggle[aria-pressed="true"],
+#meteors-toggle[aria-pressed="true"], #comets-toggle[aria-pressed="true"], #altaz-toggle[aria-pressed="true"], #storm-toggle[aria-pressed="true"],
 #grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"], #music-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
 #clouds-info.stale, #weather-info.stale { color: var(--accent); }
 #clouds-info.forecast { color: #9fd3ff; }
@@ -218,6 +239,7 @@ body.replaying #replay-toggle { background: var(--accent); color: #17130a; font-
 .map-tip p { margin: 4px 0; }
 #sat-tip .tip-head, .map-tip .tip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 #sat-tip .tip-kind, .map-tip .tip-kind { color: var(--accent); font-size: 12px; white-space: nowrap; }
+#sat-tip .tip-zh { color: #ffd479; font-size: 13px; margin-top: 2px; }
 #sat-tip p { margin: 6px 0; }
 #sat-tip .tip-facts, .map-tip .tip-facts { color: var(--muted); font-size: 12px; }
 

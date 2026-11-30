@@ -8,7 +8,8 @@ import { makeSatModel, modelKind, setModelLit, disposeModel } from './models.js'
 import { StarlinkLayer } from './starlink.js';
 import { CloudLayer, FORECAST_MAX_HOURS } from './clouds.js';
 import { WeatherLayer } from './weather.js';
-import { makeStarSky, setSkyBrightness } from './starfield.js';
+import { makeStarSky, setSkyBrightness, setMilkyWay } from './starfield.js';
+import { setConstellations, updateConstellations, constellationLabels, CONST_TEXT } from './constellations.js';
 import { SkyView, SITES } from './sky-view.js';
 import { BODIES } from './bodies.js';
 import { satInfo, CATALOG, initialName } from './sat-info.js';
@@ -17,6 +18,10 @@ import { SunMoon, phaseName } from './sun-moon.js';
 import { TaiwanTiles } from './taiwan-tiles.js';
 import { PhotoTiles, PHOTO_CREDIT, PHOTO_CREDIT_URL } from './photo-tiles.js';
 import { SolarSystem } from './solar-system.js';
+import { Meteors, ImpactFlashes, activeShowers, raDecDir } from './meteors.js';
+import { COMETS, cometPosition, cometActivity, tailLengthAu, CometVisual } from './comets.js';
+import { PLANETS, planetPosition } from './planets.js';
+import { Storm } from './storm.js';
 import { LunarView, LUNAR_INFO } from './lunar.js';
 
 const sgp4 = window.satellite;
@@ -156,7 +161,45 @@ const ground = new THREE.Mesh(
 );
 ground.visible = false;
 scene.add(ground);
-const SPACE_BG = new THREE.Color(0x03050b), DAY_SKY = new THREE.Color(0x4f86c6), skyBg = new THREE.Color();
+// 仰望時的天空（取代單色背景）：依太陽仰角由黑變藍，地平線比天頂亮；曙暮光時太陽那側地平線有橘紅光暈。
+// 顏色直接寫 sRGB 值（ShaderMaterial 不做色彩空間轉換）；不寫、不測深度，renderOrder 最先，星星、太陽月亮照常畫在上面
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 64, 32),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, depthTest: false,
+    uniforms: { up: { value: new THREE.Vector3(0, 1, 0) }, sunDir: { value: new THREE.Vector3(1, 0, 0) }, sunEl: { value: -90 } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 up, sunDir; uniform float sunEl; varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = max(dot(d, up), 0.0);                       // 仰角的 sin
+        // 天空亮度：太陽 −12° 以下全黑，往上平方漸亮（−5° 時只有 1 成多，真實的曙暮光還很暗）
+        float b = smoothstep(-12.0, 6.0, sunEl); b *= b;
+        vec3 night = vec3(0.012, 0.02, 0.043);
+        vec3 zen = mix(night, vec3(0.23, 0.44, 0.75), b);
+        vec3 hor = mix(night, vec3(0.62, 0.77, 0.92), b);
+        vec3 col = mix(zen, hor, pow(1.0 - h, 3.0));
+        // 曙暮光光暈：太陽在 −14°～+8° 之間，太陽方位那側、貼近地平線最亮，越接近日出顏色越黃
+        float cs = dot(d, sunDir);
+        float tw = smoothstep(-14.0, -4.0, sunEl) * (1.0 - smoothstep(0.0, 8.0, sunEl));
+        float side = pow(0.5 + 0.5 * cs, 5.0);
+        float low = exp(-h * 7.0);
+        vec3 glowCol = mix(vec3(0.95, 0.32, 0.1), vec3(1.0, 0.72, 0.38), smoothstep(-8.0, 1.0, sunEl) * (1.0 - h));
+        col += glowCol * tw * side * low * 0.85;
+        // 反方向天空低處淡淡的粉紫（地影上方的維納斯帶）
+        col += vec3(0.32, 0.17, 0.3) * tw * pow(max(-cs, 0.0), 3.0) * exp(-h * 10.0) * 0.4;
+        // 白天太陽周圍的亮暈
+        col += vec3(1.0, 0.95, 0.85) * smoothstep(-2.0, 10.0, sunEl) * pow(max(cs, 0.0), 24.0) * 0.35;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  }),
+);
+skyDome.renderOrder = -1000;
+skyDome.frustumCulled = false;
+skyDome.visible = false;
+scene.add(skyDome);
+const SPACE_BG = new THREE.Color(0x03050b);
 
 let observer = { name: '台灣', lat: 23.6978, lng: 120.9605 };
 let observerGd = null; // satellite.js form of observer (radians, km)
@@ -164,6 +207,10 @@ const up = new THREE.Vector3(), east = new THREE.Vector3(), north = new THREE.Ve
 const taiwanGroup = new THREE.Group();
 const skyGrid = new THREE.Group();
 skyGrid.visible = false;
+// 仰望的地平座標格線：仰角 30°、60° 的圓和每 45° 的方位線（黃色地平線不算，一直顯示）。「地平格線」開關，預設開
+const ALTAZ_KEY = 'altaz-enabled';
+let altAzOn = true;
+const altAzLines = [];
 scene.add(taiwanGroup, skyGrid);
 
 function skyDirection(az, el, out = new THREE.Vector3()) {
@@ -218,12 +265,17 @@ function buildObserver() {
   for (const el of [0, 30, 60]) {
     const ring = [];
     for (let az = 0; az <= 360; az += 3) ring.push(at(az, el));
-    skyGrid.add(line(ring, el === 0 ? 0xffd166 : 0x8fa6c4, el === 0 ? 0.9 : 0.3));
+    const l = line(ring, el === 0 ? 0xffd166 : 0x8fa6c4, el === 0 ? 0.9 : 0.3);
+    if (el) { l.visible = altAzOn; altAzLines.push(l); } // 地平線一直顯示，仰角圈跟著「地平格線」開關
+    skyGrid.add(l);
   }
   for (let az = 0; az < 360; az += 45) {
     const arc = [];
     for (let el = 0; el <= 90; el += 3) arc.push(at(az, el));
-    skyGrid.add(line(arc, 0x8fa6c4, 0.22));
+    const l = line(arc, 0x8fa6c4, 0.22);
+    l.visible = altAzOn;
+    altAzLines.push(l);
+    skyGrid.add(l);
   }
 }
 
@@ -241,7 +293,7 @@ let selectedId = null;
 let view = 'space';
 let spin = false; // 地球自轉模式（見 setSpin）
 // 工具列的「軌道」「邊框」「地標」開關（見 setOrbits、setBorders、setLandmarks），預設都開
-let orbitsOn = true, bordersOn = true, landmarksOn = true, placeNamesOn = true;
+let orbitsOn = true, bordersOn = true, landmarksOn = true, placeNamesOn = true, satsOn = true;
 let solar = null;  // 太陽系示意模式（SolarSystem，見 setSolar）
 const solarOn = () => Boolean(solar?.on);
 let panX = 0, panY = 0, panDrag = null; // 太空俯瞰按住滾輪拖曳的畫面平移（像素，見 applyPan）
@@ -432,7 +484,8 @@ function stateFromTle(s, ms) {
 
 function updateSat(s, ms) {
   s.state = sim ? stateFromTle(s, ms) : stateFromSamples(s, ms / 1000);
-  if (!s.state) {
+  s.path.visible = orbitsOn && satsOn;
+  if (!s.state || !satsOn) { // 「人造衛星」關掉時照樣算位置（清單、過境要用），只是不畫
     s.model.visible = s.link.visible = s.tail.visible = false;
     return;
   }
@@ -441,7 +494,9 @@ function updateSat(s, ms) {
   updateTail(s, ms, selected);
   placeModel(s, selected);
 
-  const showLink = view === 'space' && s.state.el > 0;
+  // 同步衛星（向日葵 9 號等）一直在地平線上，連線一直都在，所以跟著「軌道」開關
+  const geo = s.satrec && (2 * Math.PI) / s.satrec.no > 1300;
+  const showLink = view === 'space' && s.state.el > 0 && (orbitsOn || !geo);
   s.link.visible = showLink;
   if (showLink) {
     const p = s.link.geometry.attributes.position;
@@ -591,7 +646,7 @@ function showSatTip(s, rowEl) {
   const info = satInfo(s);
   showInfoTip({ ...info, title: info.title || `NORAD ${s.id}`, facts: [`NORAD ${s.id}`, ...info.facts] }, rowEl);
 }
-// info：{ title, kind, text, facts }（facts 是字串陣列）
+// info：{ title, zh?, kind, text, facts }（facts 是字串陣列；zh = 中文名稱，有的話在標題下註明）
 function showInfoTip(info, rowEl) {
   const head = document.createElement('div');
   head.className = 'tip-head';
@@ -604,12 +659,16 @@ function showInfoTip(info, rowEl) {
     kind.textContent = info.kind;
     head.append(kind);
   }
+  const zh = document.createElement('div');
+  zh.className = 'tip-zh';
+  zh.textContent = info.zh ? `中文名稱：${info.zh}` : '';
+  zh.hidden = !info.zh;
   const text = document.createElement('p');
   text.textContent = info.text;
   const facts = document.createElement('div');
   facts.className = 'tip-facts';
   facts.textContent = info.facts.join(' · ');
-  satTip.replaceChildren(head, text, facts);
+  satTip.replaceChildren(head, zh, text, facts);
   satTip.hidden = false;
   const row = rowEl.getBoundingClientRect();
   const panel = $('panel').getBoundingClientRect();
@@ -895,7 +954,7 @@ function updateHint() {
     const known = [...sats.values()].filter((s) => s.state);
     text = known.length && !known.some((s) => s.state.el > 0)
       ? '目前清單中沒有衛星在台灣的地平線上'
-      : '拖曳轉動視線・滾輪縮放・黃色圓為地平線，淺色圓為仰角 30°、60°・點選清單可對準衛星';
+      : `拖曳轉動視線・滾輪縮放・黃色圓為地平線${altAzOn ? '，淺色圓為仰角 30°、60°，斜線是每 45° 的方位' : ''}・點選清單可對準衛星`;
   }
   if ($('hint').textContent !== text) $('hint').textContent = text;
 }
@@ -930,7 +989,8 @@ canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('wheel', (e) => {
   if (view !== 'sky' || otherView()) return;
   e.preventDefault();
-  camera.fov = THREE.MathUtils.clamp(camera.fov * (e.deltaY > 0 ? 1.08 : 0.92), 20, 100);
+  // 視野最小 1°（約 70 倍，像望遠鏡，看得清楚單一星座）；每格 12%，從 70° 到 1° 約 33 格
+  camera.fov = THREE.MathUtils.clamp(camera.fov * (e.deltaY > 0 ? 1.12 : 0.88), 1, 100);
   camera.updateProjectionMatrix();
 }, { passive: false });
 
@@ -976,7 +1036,7 @@ const farView = () => view === 'space' && camera.position.length() > FAR_VIEW_DI
 function updateLabels() {
   const far = farView();
   for (const s of sats.values()) {
-    const shown = !far && s.state && (view === 'space' ? !hiddenByEarth(s.pos) : s.state.el > 0);
+    const shown = satsOn && !far && s.state && (view === 'space' ? !hiddenByEarth(s.pos) : s.state.el > 0);
     placeLabel(s.label, s.pos, Boolean(shown));
   }
   for (const { el, world } of compassLabels) placeLabel(el, world, view === 'sky');
@@ -1564,6 +1624,15 @@ function setGraticule(on) {
   try { localStorage.setItem(GRID_KEY, on ? '1' : '0'); } catch { /* optional */ }
 }
 $('grid-toggle').addEventListener('click', () => setGraticule(!graticule.visible));
+function setAltAz(on) {
+  altAzOn = on;
+  for (const l of altAzLines) l.visible = on;
+  skyView?.setAltAz(on); // 月球、行星表面的仰望也一起
+  $('altaz-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(ALTAZ_KEY, on);
+  updateHint();
+}
+$('altaz-toggle').addEventListener('click', () => setAltAz(!altAzOn));
 
 // 「軌道」「邊框」「地標」開關，記在 localStorage（'0' = 關），網址 ?orbits=0、?borders=0、?landmarks=0 也能關
 function saveToggle(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* optional */ } }
@@ -1587,6 +1656,15 @@ function setOrbits(on) {
   saveToggle(ORBITS_KEY, on);
 }
 $('orbits-toggle').addEventListener('click', () => setOrbits(!orbitsOn));
+// 人造衛星：追蹤清單的衛星（模型、名稱、軌道、尾巴、連線）、星鏈、繞月衛星。關掉時位置照樣算，清單照常更新
+const SATS_KEY = 'sats-enabled';
+function setSats(on) {
+  satsOn = on;
+  if (lunar) lunar.showSats = on;
+  $('sats-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(SATS_KEY, on);
+}
+$('sats-toggle').addEventListener('click', () => setSats(!satsOn));
 // 邊框：台灣的海岸線（青色）
 const BORDERS_KEY = 'borders-enabled';
 function setBorders(on) {
@@ -1625,6 +1703,284 @@ function setShadeBoost(on) {
   try { localStorage.setItem(SHADE_KEY, on ? '1' : '0'); } catch { /* optional */ }
 }
 $('shade-toggle').addEventListener('click', () => setShadeBoost(!shadeBoost));
+// 銀河：星空背景的銀河照片和沿銀道的暗星點（真實的星星不受影響）。預設開，畫星座時可以關掉比較清楚
+const MILKY_WAY_KEY = 'milkyway-enabled';
+let milkyWayOn = true;
+function setMilkyWayOn(on) {
+  milkyWayOn = on;
+  setMilkyWay(on);
+  $('milkyway-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(MILKY_WAY_KEY, on);
+}
+$('milkyway-toggle').addEventListener('click', () => setMilkyWayOn(!milkyWayOn));
+
+// 星座：全天 88 星座的連線和名稱（constellations.js），黃道 12 星座有霓虹效果；滑鼠停在名稱上看說明
+// （黃道星座註明月份和占星的個性特質）。所有畫面（地球、月球、太陽系、仰望）都有。預設關
+const CONST_KEY = 'constellations-enabled';
+let constOn = false;
+let constHover = null; // 滑鼠停著的星座名稱（名稱被藏起來時說明也要關）
+const constLayer = $('const-labels');
+const constEls = []; // 和 constellationLabels() 同順序的 <span>
+const constTip = document.createElement('div');
+constTip.id = 'const-tip';
+constTip.className = 'map-tip';
+constTip.hidden = true;
+document.body.append(constTip);
+function setConstOn(on) {
+  constOn = on;
+  setConstellations(on);
+  constLayer.hidden = !on;
+  if (!on) constTip.hidden = true;
+  $('const-toggle').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem(CONST_KEY, on ? '1' : '0'); } catch { /* optional */ }
+}
+$('const-toggle').addEventListener('click', () => setConstOn(!constOn));
+function constLabelEl(c) {
+  const el = document.createElement('span');
+  el.className = 'const-label';
+  el.textContent = c.part ? `${c.zh}（尾）` : c.zh;
+  if (c.zodiac) {
+    el.classList.add('zodiac');
+    el.style.setProperty('--neon', `hsl(${Math.round(c.zodiac.hue * 360)} 100% 65%)`);
+  }
+  el.addEventListener('pointerenter', () => { constHover = el; showConstTip(c, el); });
+  el.addEventListener('pointerleave', () => { constHover = null; constTip.hidden = true; });
+  constLayer.append(el);
+  return el;
+}
+function showConstTip(c, el) {
+  const z = c.zodiac;
+  const head = document.createElement('div');
+  head.className = 'tip-head';
+  const title = document.createElement('strong');
+  title.textContent = `${c.zh} ${c.la}`;
+  const kind = document.createElement('span');
+  kind.className = 'tip-kind';
+  kind.textContent = z ? '黃道 12 星座' : c.en;
+  head.append(title, kind);
+  const parts = [head];
+  const p = (text, cls) => { const e = document.createElement('p'); e.textContent = text; if (cls) e.className = cls; parts.push(e); };
+  if (z) {
+    p(`月份：${z.dates}（太陽星座「${z.sign}」）`, 'tip-month');
+    p(`個性特質：${z.traits}`, 'tip-traits');
+  }
+  p(z?.text || CONST_TEXT[c.id] || '全天 88 個星座之一。');
+  const facts = document.createElement('div');
+  facts.className = 'tip-facts';
+  facts.textContent = z
+    ? '個性特質是占星的說法；因為歲差，太陽實際經過這個星座的日期大約晚一個月'
+    : `中心 赤經 ${(c.c[0] / 15).toFixed(1)}h · 赤緯 ${c.c[1] > 0 ? '+' : ''}${Math.round(c.c[1])}°`;
+  parts.push(facts);
+  constTip.replaceChildren(...parts);
+  constTip.hidden = false;
+  const r = el.getBoundingClientRect();
+  const w = constTip.offsetWidth, h = constTip.offsetHeight;
+  constTip.style.left = `${r.right + 12 + w > innerWidth ? r.left - 12 - w : r.right + 12}px`;
+  constTip.style.top = `${Math.min(Math.max(8, r.top - 8), innerHeight - h - 8)}px`;
+}
+// 目前畫面用的星空、鏡頭；zenith = 地面仰望時的天頂（地平線下的名稱不顯示）、occluder = 擋住星空的球（半徑，球心在原點）
+function activeSky() {
+  if (skyOn()) return { group: skyView.stars, cam: skyView.camera, zenith: skyView.up };
+  if (lunarOn()) return { group: lunar.stars, cam: lunar.camera, occluder: 1 };
+  if (solarOn()) return { group: solar.stars, cam: solar.camera };
+  return { group: stars, cam: camera, zenith: view === 'sky' ? up : null, occluder: view === 'space' ? 1 : 0 };
+}
+const constDir = new THREE.Vector3(), constFwd = new THREE.Vector3(), constNdc = new THREE.Vector3();
+// 每幀呼叫（render 之前）：霓虹動畫、名稱標籤位置
+function renderConstellations() {
+  if (!constOn) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  updateConstellations(performance.now() / 1000, w, h);
+  const { group, cam, zenith, occluder } = activeSky();
+  const lines = group.userData.constellations;
+  const list = constellationLabels();
+  while (constEls.length < list.length) constEls.push(constLabelEl(list[constEls.length]));
+  const show = Boolean(lines?.visible);
+  cam.getWorldDirection(constFwd);
+  const p = cam.position;
+  list.forEach((c, i) => {
+    const el = constEls[i];
+    let ok = show;
+    if (ok) {
+      constDir.copy(c.dir).applyQuaternion(group.quaternion);
+      ok = constDir.dot(constFwd) > 0.05 && (!zenith || constDir.dot(zenith) > 0.02);
+      if (ok && occluder) { // 從鏡頭往這個方向看會不會被地球（月球）擋住
+        const b = p.dot(constDir), cc = p.lengthSq() - occluder * occluder;
+        ok = !(cc > 0 && b < 0 && b * b > cc);
+      }
+    }
+    if (ok) {
+      constNdc.copy(p).add(constDir).project(cam);
+      const x = (constNdc.x + 1) / 2 * w, y = (1 - constNdc.y) / 2 * h;
+      ok = x > -50 && x < w + 50 && y > -20 && y < h + 20;
+      if (ok) el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+    }
+    if (el.hidden === ok) el.hidden = !ok;
+    if (!ok && el === constHover) { constHover = null; constTip.hidden = true; }
+  });
+}
+
+// 流星：地球「仰望」時隨機劃過天空（meteors.js），流星雨期間從輻射點放射出來。
+// 月球沒有大氣，月球視角改成月面撞擊閃光（ImpactFlashes，流星體直接撞上月面）。
+// 在地球太空俯瞰按「流星」會自動切到仰望。預設關，記在 localStorage，網址 ?meteors=1
+const METEORS_KEY = 'meteors-enabled';
+let skyGlow = 0; // updateSkyLight() 算的天空亮度（0 夜、1 白天）
+const meteors = new Meteors(stars);
+let meteorsOn = false;
+let lunarFlashes = null; // 第一次在月球視角開流星才建（lunar 是 setLunar 才建）
+function setMeteorsOn(on, fromClick = false) {
+  meteorsOn = on;
+  meteors.setEnabled(on);
+  $('meteors-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(METEORS_KEY, on);
+  if (on && fromClick && !otherView() && view === 'space') setView('sky');
+}
+$('meteors-toggle').addEventListener('click', () => setMeteorsOn(!meteorsOn, true));
+// 滑鼠移到按鈕上時說明目前有哪個流星雨
+$('meteors-toggle').addEventListener('pointerenter', () => {
+  const top = activeShowers(clockMs())[0];
+  const when = top && (top.days < 0 ? `還有 ${Math.ceil(-top.days)} 天` : top.days < 1 ? '正是極大' : `已過 ${Math.floor(top.days)} 天`);
+  const now = top && top.act > 0.1
+    ? `現在：${top.shower.name}（${top.shower.month}/${top.shower.day} 極大，${when}，母體 ${top.shower.parent}）`
+    : '現在沒有主要流星雨，只有零星的偶發流星';
+  $('meteors-toggle').title = `從台灣仰望看流星（在太空俯瞰按會自動切到仰望；白天幾乎看不到）。月球沒有大氣，月球視角看的是流星體撞上月面的閃光（暗面比較明顯）。數量比真實多。\n${now}`;
+});
+
+// 烏雲閃電（storm.js）：地球仰望時的雲層、地平線霧氣、閃電和雷電。在太空俯瞰按會自動切到仰望。
+// 預設關，記在 localStorage，網址 ?storm=1
+const STORM_KEY = 'storm-enabled';
+let skySunEl = -90; // updateSkyLight() 算的太陽仰角
+const storm = new Storm();
+scene.add(storm.group);
+let stormOn = false;
+function setStormOn(on, fromClick = false) {
+  stormOn = on;
+  $('storm-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(STORM_KEY, on);
+  if (on && fromClick && !otherView() && view === 'space') setView('sky');
+}
+$('storm-toggle').addEventListener('click', () => setStormOn(!stormOn, true));
+
+// 彗星：哈雷、恩克、海爾－波普（comets.js，近似軌道根數），太陽系畫面有軌道線，地球畫面畫在星空上的真實方向。
+// 彗尾背向太陽、長度依離太陽的距離（示意，有放大）。預設關，記在 localStorage，網址 ?comets=1
+const COMETS_KEY = 'comets-enabled';
+let cometsOn = false;
+const earthPlanet = PLANETS.find((p) => p.id === 'earth');
+const earthComets = COMETS.map((c) => {
+  const vis = new CometVisual();
+  vis.group.visible = false;
+  stars.add(vis.group);
+  return { c, vis, head: new THREE.Vector3() };
+});
+function setCometsOn(on) {
+  cometsOn = on;
+  if (solar) solar.showComets = on;
+  for (const it of earthComets) {
+    it.vis.group.visible = on;
+    if (it.lunarVis) it.lunarVis.group.visible = on;
+  }
+  $('comets-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(COMETS_KEY, on);
+}
+$('comets-toggle').addEventListener('click', () => setCometsOn(!cometsOn));
+// 黃道（AU）→ 星空 Group 的赤道座標單位向量（+X 春分點、+Y 北極、−Z 赤經 90°）
+const OBL = 23.4393 * DEG;
+function eclToStars(x, y, z, out) {
+  const ye = y * Math.cos(OBL) - z * Math.sin(OBL), ze = y * Math.sin(OBL) + z * Math.cos(OBL);
+  return out.set(x, ze, -ye).normalize();
+}
+const cmA = new THREE.Vector3(), cmB = new THREE.Vector3(), cmC = new THREE.Vector3();
+const MAX_TAIL_DEG = 50;
+// lunarView：月球視角（從月球看和從地球看，彗星方向只差不到 0.01°，所以共用地心方向；畫在月球畫面自己的星空 Group 裡）
+function updateComets(ms, lunarView = false) {
+  if (!cometsOn) return;
+  const E = planetPosition(earthPlanet, ms);
+  for (const it of earthComets) {
+    const p = cometPosition(it.c, ms), q = cometPosition(it.c, ms - 864e5);
+    const r = Math.hypot(p.x, p.y, p.z);
+    const delta = Math.hypot(p.x - E.x, p.y - E.y, p.z - E.z);
+    const act = cometActivity(r), L = tailLengthAu(act);
+    const ux = p.x / r, uy = p.y / r, uz = p.z / r;
+    const bl = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) || 1;
+    const bx = (q.x - p.x) / bl, by = (q.y - p.y) / bl, bz = (q.z - p.z) / bl;
+    const kx = ux * 0.75 + bx * 0.35, ky = uy * 0.75 + by * 0.35, kz = uz * 0.75 + bz * 0.35;
+    // 從地球看的方向（地心）；從球心看，兩點間的直線就是天球上的大圓弧
+    eclToStars(p.x - E.x, p.y - E.y, p.z - E.z, it.head);
+    eclToStars(p.x + ux * L - E.x, p.y + uy * L - E.y, p.z + uz * L - E.z, cmA);
+    eclToStars(p.x + kx * L - E.x, p.y + ky * L - E.y, p.z + kz * L - E.z, cmB);
+    for (const v of [cmA, cmB]) { // 彗星靠近地球時尾巴會橫跨半個天空：最長 MAX_TAIL_DEG
+      const ang = it.head.angleTo(v) / DEG;
+      if (ang > MAX_TAIL_DEG) v.lerp(it.head, 1 - MAX_TAIL_DEG / ang).normalize();
+    }
+    const bright = THREE.MathUtils.clamp(1.6 / Math.sqrt(r * delta), 0.25, 1) * (lunarView ? 1 : 1 - 0.8 * skyGlow);
+    if (lunarView && !it.lunarVis) {
+      it.lunarVis = new CometVisual();
+      lunar.stars.add(it.lunarVis.group);
+    }
+    (lunarView ? it.lunarVis : it.vis).update({
+      head: cmC.copy(it.head).multiplyScalar(0.96), ionEnd: cmA.multiplyScalar(0.96), dustEnd: cmB.multiplyScalar(0.96),
+      act, bright, headPx: 8 + 10 * act,
+    });
+  }
+}
+
+// 星空上的名稱：彗星（地球畫面、月球視角）、正在活動的流星雨輻射點（地球仰望）；太陽系的彗星名稱由 solar-system.js 畫
+const marksLayer = document.createElement('div');
+marksLayer.id = 'sky-marks';
+constLayer.after(marksLayer);
+const markEls = new Map();
+function markEl(key, text, cls, title) {
+  let el = markEls.get(key);
+  if (!el) {
+    el = document.createElement('span');
+    el.className = `const-label sky-mark ${cls}`;
+    el.textContent = text;
+    el.title = title;
+    marksLayer.append(el);
+    markEls.set(key, el);
+  }
+  return el;
+}
+const mkDir = new THREE.Vector3(), mkFwd = new THREE.Vector3(), mkNdc = new THREE.Vector3();
+function placeMark(el, localDir) {
+  let ok = !solarOn() && !skyOn();
+  if (ok) {
+    const { group, cam, zenith, occluder } = activeSky(); // 地球畫面或月球視角
+    mkDir.copy(localDir).applyQuaternion(group.quaternion);
+    cam.getWorldDirection(mkFwd);
+    const p = cam.position;
+    ok = mkDir.dot(mkFwd) > 0.05 && (!zenith || mkDir.dot(zenith) > 0.02);
+    if (ok && occluder) { const b = p.dot(mkDir), cc = p.lengthSq() - occluder * occluder; ok = !(cc > 0 && b < 0 && b * b > cc); }
+    if (ok) {
+      mkNdc.copy(p).add(mkDir).project(cam);
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const x = (mkNdc.x + 1) / 2 * w, y = (1 - mkNdc.y) / 2 * h;
+      ok = x > -50 && x < w + 50 && y > -20 && y < h + 20;
+      if (ok) el.style.transform = `translate(${(x + 8).toFixed(1)}px, ${(y - 16).toFixed(1)}px)`;
+    }
+  }
+  if (el.hidden === ok) el.hidden = !ok;
+}
+const radiantDir = new THREE.Vector3();
+function renderSkyMarks() {
+  const seen = new Set();
+  if (cometsOn) {
+    for (const it of earthComets) {
+      placeMark(markEl(it.c.id, `☄ ${it.c.name}`, 'comet', `${it.c.en}：${it.c.text}`), it.head);
+      seen.add(it.c.id);
+    }
+  }
+  if (meteorsOn && view === 'sky' && !otherView()) {
+    for (const a of activeShowers(clockMs())) {
+      if (a.act < 0.15) continue;
+      const s = a.shower, key = `shower-${s.name}`;
+      const el = markEl(key, `✦ ${s.name}輻射點`, 'shower', `${s.name}：${s.month}/${s.day} 極大，ZHR 約 ${s.zhr}，母體 ${s.parent}。流星從這裡往四周放射`);
+      placeMark(el, raDecDir(s.ra, s.dec, radiantDir));
+      seen.add(key);
+    }
+  }
+  for (const [k, el] of markEls) if (!seen.has(k) && !el.hidden) el.hidden = true;
+}
 
 // 左上角「⚙ 設定」：收起／展開工具列的所有設定按鈕（預設收起，記在 localStorage）
 const TOOLBAR_KEY = 'toolbar-open';
@@ -1638,23 +1994,60 @@ try { if (localStorage.getItem(TOOLBAR_KEY) === '1') setToolbarOpen(true); } cat
 
 // 背景音樂：YouTube 嵌入播放器，按「♪ 音樂」才載入、自動循環播放（瀏覽器不允許沒按過就自動播有聲音的影片，所以不記開關）。
 // 播放器放在畫面最下面的小條（#music-box），預設收起只剩標題列，按 ▴ 展開影片；關掉就移除 iframe。
-const MUSIC_ID = '7OdUBvB3Ots';
-let musicFromSolar = false; // 音樂是按「太陽系」自動開的（離開太陽系時關掉）
-function setMusic(on) {
-  if (!on) musicFromSolar = false;
+// 各畫面的背景音樂：按「太陽系」播〈Hie to Kolob〉、按「月球」播〈月光奏鳴曲〉、按「地球」播〈舒曼共振 地球的心跳〉，離開那個畫面就關掉（自己按「♪ 音樂」開的不關）
+const TRACKS = {
+  kolob: { id: '7OdUBvB3Ots', title: 'If You Could Hie to Kolob — Lex de Azevedo' },
+  moonlight: { id: '2nnahp87DGU', title: '月光奏鳴曲 Moonlight Sonata — Beethoven' },
+  earth: { id: 'yPJ2jyVg3Pc', title: '舒曼共振 7.83Hz 地球的心跳 — DreamCloud music' },
+};
+const SCENE_TRACK = { solar: 'kolob', lunar: 'moonlight', earth: 'earth' };
+let musicFrom = null; // 音樂是進哪個畫面自動開的（'solar'／'lunar'／'earth'），離開那個畫面時關掉
+let musicTrack = null;
+function setMusic(on, track = 'kolob') {
+  if (!on) musicFrom = null;
   $('music-toggle').setAttribute('aria-pressed', String(on));
   $('music-box').hidden = !on;
   const box = $('music-frame');
   box.replaceChildren();
+  musicTrack = on ? track : null;
   if (!on) return;
+  const { id, title } = TRACKS[track];
+  $('music-title').textContent = `♪ ${title}`;
   const f = document.createElement('iframe');
-  f.src = `https://www.youtube.com/embed/${MUSIC_ID}?autoplay=1&loop=1&playlist=${MUSIC_ID}&rel=0`;
+  // enablejsapi：開頁面自動播被瀏覽器擋時，第一次點擊再用 postMessage 叫它播（kickMusic）
+  f.src = `https://www.youtube.com/embed/${id}?autoplay=1&loop=1&playlist=${id}&rel=0&enablejsapi=1`;
   f.allow = 'autoplay; encrypted-media; picture-in-picture';
   f.referrerPolicy = 'strict-origin-when-cross-origin';
-  f.title = 'If You Could Hie to Kolob — Lex de Azevedo';
+  f.title = title;
   box.append(f);
 }
-$('music-toggle').addEventListener('click', () => setMusic($('music-box').hidden));
+// 按畫面按鈕進入時呼叫（按鈕是使用者操作，瀏覽器才允許有聲音的自動播放；拉遠自動切換的不播）。
+// 沒在播、或正在播的是別的畫面自動開的，就換成這個畫面的音樂
+function sceneMusic(scene) {
+  const track = SCENE_TRACK[scene];
+  if (!track || !($('music-box').hidden || musicFrom)) return;
+  if (musicTrack !== track) setMusic(true, track);
+  musicFrom = scene;
+}
+// 離開畫面時呼叫：音樂是這個畫面自動開的就關掉
+function leaveSceneMusic(scene) {
+  if (musicFrom === scene) setMusic(false);
+}
+// 開頁面就在地球畫面時自動開地球的音樂。瀏覽器通常不允許使用者還沒操作就播有聲音的影片，
+// 所以第一次點擊／按鍵時再對播放器送 playVideo（已經在播的話沒影響，也不會從頭開始）
+function kickMusic() {
+  removeEventListener('pointerdown', kickMusic, true);
+  removeEventListener('keydown', kickMusic, true);
+  const f = $('music-frame').querySelector('iframe');
+  f?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*');
+}
+function startupMusic() {
+  if (otherView() || new URLSearchParams(location.search).get('music') === '0') return;
+  sceneMusic('earth');
+  addEventListener('pointerdown', kickMusic, true);
+  addEventListener('keydown', kickMusic, true);
+}
+$('music-toggle').addEventListener('click', () => setMusic($('music-box').hidden, SCENE_TRACK[lunarOn() ? 'lunar' : solarOn() ? 'solar' : 'earth']));
 $('music-close').addEventListener('click', () => setMusic(false));
 // ▴／▾：展開／收起影片（收起時音樂照樣播放）
 $('music-min').addEventListener('click', () => {
@@ -1786,9 +2179,10 @@ let solarStartedSim = false, solarPrevSpeed = null; // 自動開加速前滑桿�
 function setSolar(on) {
   if (on === solarOn()) return;
   // 離開太陽系：音樂是進太陽系時自動開的就關掉（使用者自己按「♪ 音樂」開的不關）
-  if (!on && musicFromSolar) { musicFromSolar = false; setMusic(false); }
+  if (!on) leaveSceneMusic('solar'); else leaveSceneMusic('earth'); // 離開地球（含拉遠自動切換）也關掉地球的音樂
   if (on && lunarOn()) setLunar(false);
   solar ??= new SolarSystem(canvas, earthUniforms.dayMap);
+  solar.showComets = cometsOn;
   solar.showOrbits = orbitsOn;
   solar.setOn(on);
   resize();
@@ -1824,8 +2218,7 @@ function setSolar(on) {
 $('solar-toggle').addEventListener('click', () => {
   const on = !solarOn();
   setSolar(on);
-  // 按「太陽系」進入時順便播背景音樂（按鈕是使用者操作，瀏覽器才允許有聲音的自動播放；拉遠自動切換的不播）
-  if (on && $('music-box').hidden) { setMusic(true); musicFromSolar = true; }
+  if (on) sceneMusic('solar');
 });
 
 // 地球畫面拉遠到離地 SOLAR_AUTO_KM 以上就自動切到太陽系。切過去前先把鏡頭拉回 SOLAR_BACK_KM，
@@ -1897,8 +2290,8 @@ function lunarTip(id, el) {
 function lunarMenuItems(q) {
   return Object.entries(LUNAR_INFO)
     .filter(([id, i]) => lunar.hidden.has(id)
-      && (!q || String(i.norad).startsWith(q) || i.title.toLowerCase().includes(q) || i.kind.toLowerCase().includes(q)))
-    .map(([id, i]) => ({ id, en: i.title, kind: i.kind }));
+      && (!q || String(i.norad).startsWith(q) || i.title.toLowerCase().includes(q) || i.zh?.includes(q) || i.kind.toLowerCase().includes(q)))
+    .map(([id, i]) => ({ id, en: i.zh ? `${i.title} ${i.zh}` : i.title, kind: i.kind }));
 }
 
 // tickSlow 每 250 毫秒呼叫（只在月球視角）
@@ -1947,6 +2340,7 @@ function syncSky() {
   const want = view === 'sky' && otherView() ? (lunarOn() ? 'moon' : skyPlanet) : null;
   if (want) {
     skyView ??= new SkyView(canvas, earthUniforms.dayMap);
+    skyView.setAltAz(altAzOn);
     skyView.resize(window.innerWidth, window.innerHeight);
     if (skyView.body !== want) skyView.setBody(want);
   }
@@ -1979,7 +2373,7 @@ $('sky-body').addEventListener('change', (e) => {
   else { skyPlanet = id; setSolar(true); }
   syncSky();
 });
-$('earth-view').addEventListener('click', () => { setSolar(false); setLunar(false); updateSceneButtons(); });
+$('earth-view').addEventListener('click', () => { setSolar(false); setLunar(false); updateSceneButtons(); sceneMusic('earth'); });
 
 // 自轉時用最高倍速 10000 倍：月球約 3.9 分鐘轉一圈（每秒 1.5°）、地球約 8.6 秒一圈、LRO 約 0.7 秒繞一圈
 const LUNAR_SIM_SPEED = 60, LUNAR_SPIN_SPEED = SIM_MAX_SPEED;
@@ -1993,10 +2387,12 @@ function raiseLunarSpinSpeed() {
 let lunarStartedSim = false, lunarPrevSlider = null;
 function setLunar(on) {
   if (on === lunarOn()) return;
+  if (!on) leaveSceneMusic('lunar'); else leaveSceneMusic('earth');
   if (on && solarOn()) setSolar(false);
   if (!lunar) {
     lunar = new LunarView(canvas, earthUniforms.dayMap, TEX);
     lunar.showOrbits = orbitsOn;
+    lunar.showSats = satsOn;
     lunar.setBoost(shadeBoost);
     // 衛星模型是金屬材質，要有環境反射才不會是黑的（和地球畫面共用同一張）
     lunar.scene.environment = scene.environment;
@@ -2056,7 +2452,11 @@ function setLunar(on) {
   updateHint();
   tickSlow();
 }
-$('lunar-toggle').addEventListener('click', () => setLunar(!lunarOn()));
+$('lunar-toggle').addEventListener('click', () => {
+  const on = !lunarOn();
+  setLunar(on);
+  if (on) sceneMusic('lunar');
+});
 
 // ---------- 回放 ----------
 // 用伺服器記錄的歷史資料（雲圖每 10 分鐘一張、保留 24 小時；星鏈 TLE 每 2.5 小時一份、保留 30 天），
@@ -2292,24 +2692,33 @@ function frame() {
   }
   if (skyOn()) {
     skyView.update(ms);
+    renderConstellations();
+    renderSkyMarks();
     renderer.render(skyView.scene, skyView.camera);
     requestAnimationFrame(frame);
     return;
   }
   if (solarOn()) {
     solar.update(ms);
+    renderConstellations();
+    renderSkyMarks();
     renderer.render(solar.scene, solar.camera);
     requestAnimationFrame(frame);
     return;
   }
   if (lunarOn()) {
     lunar.update(ms);
+    updateComets(ms, true);
+    if (meteorsOn || lunarFlashes) (lunarFlashes ??= new ImpactFlashes(lunar.moon)).update(ms, lunar.camera.position, lunar.sunDir, meteorsOn, renderer.getPixelRatio());
+    renderConstellations();
+    renderSkyMarks();
     renderer.render(lunar.scene, lunar.camera);
     requestAnimationFrame(frame);
     return;
   }
   updateSun(ms);
   for (const s of sats.values()) updateSat(s, ms);
+  starlink.hidden = !satsOn;
   starlink.update(ms, up, sim ? Math.max(1, sim.speed) : 1);
   applySpin(ms);
   if (view === 'space') {
@@ -2332,21 +2741,38 @@ function frame() {
   stars.scale.setScalar(camera.far * 0.8);
   stars.rotation.y = -sgp4.gstime(new Date(ms));
   updateSkyLight();
+  meteors.update(ms, up, view === 'sky', skyGlow, renderer.getPixelRatio());
+  storm.update({
+    on: stormOn && view === 'sky', camera, up, east, north, sunEl: skySunEl,
+    width: canvas.clientWidth * renderer.getPixelRatio(), height: canvas.clientHeight * renderer.getPixelRatio(),
+  });
+  updateComets(ms);
   updateLabels();
+  renderConstellations();
+  renderSkyMarks();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 
 // 天空亮度：太空俯瞰是全黑的太空；仰望時依太陽仰角（−18° 天文曙暮光 → 地平線上）調亮天空、藏星星
 function updateSkyLight() {
-  if (view !== 'sky') { setSkyBrightness(stars, { glow: 0 }); return; }
+  skyDome.visible = view === 'sky';
+  if (view !== 'sky') { skyGlow = 0; setSkyBrightness(stars, { glow: 0 }); return; }
   ground.position.copy(camera.position);
   ground.scale.setScalar(camera.far * 0.6);
   ground.quaternion.setFromUnitVectors(Y_AXIS, up);
   const sunEl = lookFromTaiwan(sunMoon.sunPos).el;
   const glow = THREE.MathUtils.smoothstep(sunEl, -18, -1);
-  setSkyBrightness(stars, { glow, twinkle: true, time: performance.now() / 1000 });
-  scene.background = skyBg.copy(SPACE_BG).lerp(DAY_SKY, THREE.MathUtils.smoothstep(sunEl, -10, 8));
+  skyGlow = glow;
+  skySunEl = sunEl;
+  setSkyBrightness(stars, { glow, twinkle: true, time: performance.now() / 1000, zenith: up });
+  skyDome.position.copy(camera.position);
+  skyDome.scale.setScalar(camera.far * 0.5);
+  const u = skyDome.material.uniforms;
+  u.up.value.copy(up);
+  u.sunDir.value.copy(sunMoon.sunPos).sub(camera.position).normalize();
+  u.sunEl.value = sunEl;
+  scene.background = SPACE_BG; // 天空由 skyDome 畫
 }
 
 function showKeyNotice(reason) {
@@ -2434,19 +2860,37 @@ async function start() {
   if (weatherOn) setWeather(true);
   let gridOn = params.get('grid') === '1';
   try { gridOn ||= localStorage.getItem(GRID_KEY) === '1'; } catch { /* optional */ }
+  let altAzStart = params.get('altaz') !== '0';
+  if (!params.has('altaz')) try { if (localStorage.getItem(ALTAZ_KEY) === '0') altAzStart = false; } catch { /* optional */ }
+  setAltAz(altAzStart);
   if (gridOn) setGraticule(true);
+  setSats(loadToggle(SATS_KEY, 'sats'));
   setOrbits(loadToggle(ORBITS_KEY, 'orbits'));
   setBorders(loadToggle(BORDERS_KEY, 'borders'));
   setLandmarks(loadToggle(LANDMARKS_KEY, 'landmarks'));
   setPlaceNames(loadToggle(PLACE_NAMES_KEY, 'names'));
+  setMilkyWayOn(loadToggle(MILKY_WAY_KEY, 'milkyway'));
+  let constStart = params.get('constellations') === '1';
+  try { constStart ||= localStorage.getItem(CONST_KEY) === '1'; } catch { /* optional */ }
+  setConstOn(constStart);
   let shadeOn = params.get('shade') === '1';
   try { shadeOn ||= localStorage.getItem(SHADE_KEY) === '1'; } catch { /* optional */ }
   if (shadeOn) setShadeBoost(true);
   let spinOn = params.get('spin') === '1';
   try { spinOn ||= localStorage.getItem(SPIN_KEY) === '1'; } catch { /* optional */ }
   if (spinOn) setSpin(true);
+  let meteorsStart = params.get('meteors') === '1';
+  try { meteorsStart ||= localStorage.getItem(METEORS_KEY) === '1'; } catch { /* optional */ }
+  if (meteorsStart) setMeteorsOn(true);
+  let stormStart = params.get('storm') === '1';
+  try { stormStart ||= localStorage.getItem(STORM_KEY) === '1'; } catch { /* optional */ }
+  if (stormStart) setStormOn(true);
+  let cometsStart = params.get('comets') === '1';
+  try { cometsStart ||= localStorage.getItem(COMETS_KEY) === '1'; } catch { /* optional */ }
+  if (cometsStart) setCometsOn(true);
   if (params.get('solar') === '1') setSolar(true);
   if (params.get('lunar') === '1') setLunar(true);
+  startupMusic();
   updateReplayButton();
 
   loadIds().forEach(createSat);
