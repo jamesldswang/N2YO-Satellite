@@ -159,7 +159,7 @@ export class CometVisual {
     hu.px.value = px;
     hu.size.value = headPx * (0.6 + 0.6 * act);
     hu.intensity.value = bright;
-    hu.glowAmt.value = 0.25 + act;
+    hu.glowAmt.value = act < 0.05 ? 0.7 : 0.25 + act; // 太遠沒活動時：暗暗的一小團光點，標出位置
     const ionLen = this._a.copy(ionEnd).sub(head).length();
     const ionAxis = this._a.divideScalar(ionLen || 1);
     this.setTail(this.ion, head, ionAxis, ionLen, null, act, bright, px, time);

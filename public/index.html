@@ -41,9 +41,17 @@
           <button data-view="space" type="button" title="從太空看">太空俯瞰</button>
           <button data-view="sky" type="button" title="站在星球表面往天空看：地球是台灣，月球畫面是月球，太陽系畫面是下面選的行星">仰望</button>
         </div>
-        <label class="row-field" title="從哪顆星球的表面仰望（選月球或行星會切到月球、太陽系畫面）">從
+        <label class="row-field" title="從哪裡仰望：地球的台灣或看極光的地方（會自動打開極光），或月球、行星的表面（會切到月球、太陽系畫面）">從
           <select id="sky-body" aria-label="從哪裡仰望">
             <option value="earth">地球（台灣）</option>
+            <optgroup label="地球・看極光的地方">
+              <option value="site:tromso">挪威 特羅姆瑟</option>
+              <option value="site:fairbanks">美國阿拉斯加 費爾班克斯</option>
+              <option value="site:yellowknife">加拿大 黃刀鎮</option>
+              <option value="site:reykjavik">冰島 雷克雅維克</option>
+              <option value="site:hobart">澳洲 荷巴特（南極光）</option>
+            </optgroup>
+            <optgroup label="其他星球">
             <option value="moon">月球</option>
             <option value="mercury">水星</option>
             <option value="venus">金星</option>
@@ -53,6 +61,7 @@
             <option value="uranus">天王星</option>
             <option value="neptune">海王星</option>
             <option value="pluto">冥王星</option>
+            </optgroup>
           </select>
         </label>
         <button id="reset" type="button">重置視角</button>
@@ -100,9 +109,9 @@
           <button id="const-toggle" type="button" aria-pressed="false" title="顯示星座連線和名稱（滑鼠停在名稱上看說明；黃道 12 星座有霓虹效果，說明有月份和個性特質）">星座</button>
           <button id="meteors-toggle" type="button" aria-pressed="false" title="從台灣仰望看流星（在太空俯瞰按會自動切到仰望；流星雨期間從輻射點放射出來）">流星</button>
           <button id="comets-toggle" type="button" aria-pressed="false" title="顯示彗星：哈雷、恩克、海爾－波普（近似軌道；太陽系畫面有軌道線，地球畫面在星空上的真實方向）。彗尾背向太陽，越靠近太陽越長（長度有放大）">彗星</button>
-          <button id="storm-toggle" type="button" aria-pressed="false" title="烏雲閃電：從台灣仰望時天空有飄動的雲層、地平線附近有霧氣，雲裡不時閃電、有時劈下帶分岔的雷電（模擬效果，不是真實天氣；在太空俯瞰按會自動切到仰望）">烏雲閃電</button>
+          <button id="storm-toggle" type="button" aria-pressed="false" title="烏雲閃電：從地面仰望時天空有飄動的雲層、地平線附近有霧氣，雲裡不時閃電、有時劈下帶分岔的雷電，有雷聲（隔幾秒才傳到，接著隆隆聲），第一次落雷後開始下雨（模擬效果，不是真實天氣；在太空俯瞰按會自動切到仰望）">烏雲閃電</button>
           <button id="geomag-toggle" type="button" aria-pressed="false" title="地磁：太空俯瞰時顯示地球磁場的磁力線（傾斜的偶極，IGRF 2025 近似，光點從南半球流向北半球）、被太陽風壓扁和拉長的形狀（示意）、范艾倫輻射帶和地磁南北極（在仰望按會切回太空俯瞰）">地磁</button>
-          <button id="aurora-toggle" type="button" aria-pressed="false" title="極光：太空俯瞰時南北兩極的極光橢圓（綠色在下、紅色在上，夜側才看得到），大小和亮度依 NOAA SWPC 的即時 Kp 指數；台灣仰望時北方低空的紅色極光（台灣要 Kp 8–9 的超級磁暴才看得到，不夠時是模擬）">極光</button>
+          <button id="aurora-toggle" type="button" aria-pressed="false" title="極光：太空俯瞰時南北兩極的極光橢圓（綠色在下、紅色在上，夜側才看得到），大小和亮度依 NOAA SWPC 的即時 Kp 指數；台灣仰望時北方低空的紅色極光（台灣要 Kp 8–9 的超級磁暴才看得到，不夠時是模擬）。想看真的極光：上面「從」選單選看極光的地方">極光</button>
           <button id="grid-toggle" type="button" aria-pressed="false" title="顯示經緯線（每 15° 一條虛線，本初子午線較亮；赤道紅色、北回歸線和南回歸線橘色）">經緯線</button>
           <button id="altaz-toggle" type="button" aria-pressed="true" title="仰望時的地平座標格線：仰角 30°、60° 的圓和每 45° 的方位線（地球、月球、行星的仰望都適用；黃色地平線一直顯示）">地平格線</button>
           <button id="music-toggle" type="button" aria-pressed="false" title="背景音樂（YouTube 播放，需要網路）">♪ 音樂</button>

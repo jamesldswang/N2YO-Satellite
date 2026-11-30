@@ -36,7 +36,7 @@ export const SKY_BODIES = ['moon', 'mercury', 'venus', 'mars', 'jupiter', 'satur
 // 天體材質：貼圖 × 朝太陽那面的亮度（每顆有自己的太陽方向，所以月亮、金星、水星看得出相位）
 function bodyMaterial(map, color) {
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, hasMap: { value: map ? 1 : 0 }, color: { value: new THREE.Color(color ?? 0xffffff) }, sunDir: { value: new THREE.Vector3(1, 0, 0) } },
+    uniforms: { map: { value: map }, hasMap: { value: map ? 1 : 0 }, color: { value: new THREE.Color(color ?? 0xffffff) }, sunDir: { value: new THREE.Vector3(1, 0, 0) }, skyGlow: { value: 0 } },
     vertexShader: /* glsl */`
       varying vec2 vUv;
       varying vec3 vN;
@@ -49,15 +49,20 @@ function bodyMaterial(map, color) {
       uniform sampler2D map;
       uniform float hasMap;
       uniform vec3 color, sunDir;
+      uniform float skyGlow;
       varying vec2 vUv;
       varying vec3 vN;
       void main() {
         vec3 c = hasMap > 0.5 ? texture2D(map, vUv).rgb : color;
         float d = dot(normalize(vN), sunDir);
         float light = smoothstep(-0.04, 0.12, d) * (0.35 + 0.75 * max(d, 0.0));
-        gl_FragColor = vec4(c * (0.015 + light * 1.15), 1.0);
+        // 有大氣的星球白天仰望：天體的光加在天空上（暗面看不到、亮面變淡），夜晚不透明（擋住星星）
+        gl_FragColor = vec4(c * (0.015 * (1.0 - skyGlow) + light * 1.15), 1.0 - skyGlow);
         #include <colorspace_fragment>
       }`,
+    transparent: true,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
 }
 
@@ -323,6 +328,7 @@ export class SkyView {
     const sky = site.sky ? new THREE.Color(0x000000).lerp(new THREE.Color(site.sky), site.cloudy ? 0.15 + 0.6 * day : day * 0.9) : new THREE.Color(0x000000);
     this.scene.background.copy(sky);
     setSkyBrightness(this.stars, { glow, twinkle: Boolean(site.sky), time: performance.now() / 1000, zenith: this.up });
+    for (const it of this.items) { const u = it.mesh.material.uniforms; if (u?.skyGlow) u.skyGlow.value = glow; }
     // 厚雲時太陽、行星也看不到
     for (const it of this.items) if (site.cloudy && it.id !== this.body) it.mesh.visible = false;
     this.sunGlow.visible = !site.cloudy;

@@ -22,7 +22,8 @@ import { Meteors, ImpactFlashes, activeShowers, raDecDir } from './meteors.js';
 import { COMETS, cometPosition, cometActivity, tailLengthAu, CometVisual } from './comets.js';
 import { PLANETS, planetPosition } from './planets.js';
 import { Storm } from './storm.js';
-import { Geomag, Aurora, dipoleAxes, DIPOLE_NORTH } from './geomag.js';
+import { StormAudio } from './storm-audio.js';
+import { Geomag, Aurora, dipoleAxes, DIPOLE_NORTH, magLatitude, ovalMidnightLat, OVAL_LAT0, OVAL_PER_KP } from './geomag.js';
 import { LunarView, LUNAR_INFO } from './lunar.js';
 
 const sgp4 = window.satellite;
@@ -954,7 +955,7 @@ function updateHint() {
   } else if (view === 'sky') {
     const known = [...sats.values()].filter((s) => s.state);
     text = known.length && !known.some((s) => s.state.el > 0)
-      ? '目前清單中沒有衛星在台灣的地平線上'
+      ? `目前清單中沒有衛星在${observer.name}的地平線上`
       : `拖曳轉動視線・滾輪縮放・黃色圓為地平線${altAzOn ? '，淺色圓為仰角 30°、60°，斜線是每 45° 的方位' : ''}・點選清單可對準衛星`;
   }
   const extra = auroraHintText?.();
@@ -1870,7 +1871,7 @@ function auroraKp() { return kpInfo?.kp ?? KP_DEFAULT; }
 // 台灣仰望的極光強度：Kp 夠大時是真的；不夠時顯示「模擬 2024 年 5 月超級磁暴」的樣子（提示列會註明）
 function auroraSkyStrength() {
   const kp = auroraKp();
-  return kp >= TAIWAN_AURORA_KP ? Math.min(1.6, 0.6 + (kp - TAIWAN_AURORA_KP) * 0.5) : 0.8;
+  return kp >= TAIWAN_AURORA_KP ? Math.min(2.4, 1.0 + (kp - TAIWAN_AURORA_KP) * 0.7) : 1.3;
 }
 async function loadKp() {
   if (Date.now() - kpFetchedAt < KP_REFRESH_MS) return;
@@ -1920,13 +1921,70 @@ function placeMagPoles() {
     if (p.el.hidden === ok) p.el.hidden = !ok;
   }
 }
+// 地球仰望的觀測點（「從」選單）：台灣（伺服器設定的觀測點）或幾個看極光的地方。
+// 換地點時 observer、up／east／north、地平格線、衛星仰角、過境預報都跟著換（太空俯瞰的台灣圖塊、海岸線不變）。
+// 選極光觀測地會自動打開「極光」。不記在 localStorage；網址 ?site=tromso
+const EARTH_SITES = {
+  tromso: { name: '特羅姆瑟', full: '挪威 特羅姆瑟', lat: 69.649, lng: 18.956, alt: 10 },
+  fairbanks: { name: '費爾班克斯', full: '美國阿拉斯加 費爾班克斯', lat: 64.838, lng: -147.716, alt: 136 },
+  yellowknife: { name: '黃刀鎮', full: '加拿大 黃刀鎮', lat: 62.454, lng: -114.372, alt: 206 },
+  reykjavik: { name: '雷克雅維克', full: '冰島 雷克雅維克', lat: 64.147, lng: -21.942, alt: 20 },
+  hobart: { name: '荷巴特', full: '澳洲塔斯馬尼亞 荷巴特', lat: -42.882, lng: 147.327, alt: 20 },
+};
+let homeObserver = null; // 伺服器設定的觀測點（台灣）
+let siteKey = 'taiwan';
+function setSite(key) {
+  const site = EARTH_SITES[key];
+  const s = site ?? homeObserver;
+  if (!s) return;
+  siteKey = site ? key : 'taiwan';
+  observer = { name: s.name, lat: s.lat, lng: s.lng, alt: s.alt ?? 0 };
+  observerGd = { latitude: observer.lat * DEG, longitude: observer.lng * DEG, height: (observer.alt || 0) / 1000 };
+  for (const c of [...skyGrid.children]) { skyGrid.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  altAzLines.length = 0;
+  buildObserver();
+  if (taiwanLabel) taiwanLabel.textContent = observer.name;
+  markPassesDirty();
+  savedSpacePos = null;
+  // 看極光的地方：視線轉向極區那邊（北半球朝北、南半球朝南）、仰角 30°，視野放寬
+  if (site) { lookAz = site.lat >= 0 ? 0 : 180; lookEl = 30; }
+  if (view === 'sky' && !otherView()) {
+    camera.up.copy(up);
+    camera.position.copy(up).multiplyScalar(1.0015);
+    if (site) { camera.fov = 90; camera.updateProjectionMatrix(); }
+    aimSky();
+  }
+  updateHint();
+}
+// 這個地點現在看不看得到極光（提示列用）
+function siteAuroraText(kpTxt) {
+  const site = EARTH_SITES[siteKey];
+  const ml = magLatitude(site.lat, site.lng), aml = Math.abs(ml);
+  const kp = auroraKp();
+  const oval = ovalMidnightLat(kp);
+  const toward = ml >= 0 ? '南' : '北';   // 橢圓在觀測點的赤道側
+  const away = ml >= 0 ? '北' : '南';
+  const kpOverhead = Math.max(0, (OVAL_LAT0 - 4 - aml) / OVAL_PER_KP);
+  let where;
+  if (aml - oval > 3.5) where = `極光橢圓午夜時在磁緯 ${oval.toFixed(0)}°，在你的${toward}方天空`;
+  else if (aml - oval >= -1.5) where = '午夜前後極光就在頭頂附近';
+  else if (oval - aml > 9) {
+    // 離橢圓太遠，地平線上也看不到；算要多大的 Kp 才會出現在地平線附近
+    const kpSee = (OVAL_LAT0 - 4 - 8 - aml) / OVAL_PER_KP;
+    where = `現在看不到（極光橢圓午夜時在磁緯 ${oval.toFixed(0)}°，太遠了）；${kpSee <= 9 ? `Kp ≥ ${Math.ceil(kpSee)} 的磁暴時${away}方低空才看得到` : '要超過 Kp 9 的超級磁暴'}`;
+  } else where = `極光在${away}方低空，${kpOverhead <= 9 ? `要 Kp ≥ ${Math.ceil(kpOverhead)} 才會到頭頂` : '就算 Kp 9 也到不了頭頂'}`;
+  const dark = skyGlow > 0.6 ? '；現在天太亮，入夜後才看得到' : '';
+  return `極光：${kpTxt}，${site.full}（磁緯 ${ml >= 0 ? '' : '−'}${aml.toFixed(1)}°）${where}${dark}${ml < 0 ? '（南半球看的是南極光）' : ''}`;
+}
 function auroraHintText() {
   const parts = [];
   if (geomagOn && view === 'space' && !otherView()) parts.push('地磁：傾斜偶極（IGRF 2025 近似），向陽面壓扁、背陽面磁尾（示意）・范艾倫帶：橘＝內帶質子、藍紫＝外帶電子');
   if (auroraOn && !otherView()) {
     const kp = auroraKp();
     const kpTxt = kpInfo ? `Kp ${kp.toFixed(1)}（NOAA 即時，6 小時最高 ${kpInfo.max.toFixed(1)}）` : `Kp 載入中，暫用 ${KP_DEFAULT}`;
-    if (view === 'sky') {
+    if (view === 'sky' && siteKey !== 'taiwan') {
+      parts.push(siteAuroraText(kpTxt));
+    } else if (view === 'sky') {
       parts.push(kp >= TAIWAN_AURORA_KP
         ? `極光：${kpTxt}，超級磁暴！台灣北方低空可能看得到紅色極光`
         : `極光：${kpTxt}，台灣看不到；北方紅光是模擬 Kp 8–9 超級磁暴（2024/5/11 合歡山曾拍到）`);
@@ -1943,12 +2001,24 @@ const STORM_KEY = 'storm-enabled';
 let skySunEl = -90; // updateSkyLight() 算的太陽仰角
 const storm = new Storm();
 scene.add(storm.group);
+// 雷聲、雨聲（storm-audio.js）：瀏覽器要使用者點過頁面才能出聲，所以按開關或第一次點擊時 unlock()。網址 ?thunder=0 不出聲
+const stormAudio = new StormAudio();
+stormAudio.muted = new URLSearchParams(location.search).get('thunder') === '0';
+storm.onThunder = (km, kind, delay, pan) => stormAudio.thunder(km, kind, delay, pan);
+function unlockStormAudio() {
+  if (!stormOn) return;
+  stormAudio.unlock();
+  removeEventListener('pointerdown', unlockStormAudio, true);
+  removeEventListener('keydown', unlockStormAudio, true);
+}
 let stormOn = false;
 function setStormOn(on, fromClick = false) {
   stormOn = on;
   $('storm-toggle').setAttribute('aria-pressed', String(on));
   saveToggle(STORM_KEY, on);
   if (on && fromClick && !otherView() && view === 'space') setView('sky');
+  if (on && fromClick) stormAudio.unlock();
+  else if (on) { addEventListener('pointerdown', unlockStormAudio, true); addEventListener('keydown', unlockStormAudio, true); }
 }
 $('storm-toggle').addEventListener('click', () => setStormOn(!stormOn, true));
 
@@ -2008,9 +2078,13 @@ function updateComets(ms, lunarView = false) {
       it.lunarVis = new CometVisual();
       lunar.stars.add(it.lunarVis.group);
     }
+    // 離太陽很遠（5 AU 外）時沒有彗髮、彗尾，只剩幾公里大的彗核，真實亮度 20 幾等，連大望遠鏡都很難拍到。
+    // 畫成一顆暗暗的小點標出位置（不然只看到名字），名稱後面註明太遠看不到
+    it.r = r;
+    it.far = act < 0.05;
     (lunarView ? it.lunarVis : it.vis).update({
       head: cmC.copy(it.head).multiplyScalar(0.96), ionEnd: cmA.multiplyScalar(0.96), dustEnd: cmB.multiplyScalar(0.96),
-      act, bright, headPx: 8 + 10 * act,
+      act, bright: it.far ? 0.75 * (lunarView ? 1 : 1 - 0.8 * skyGlow) : bright, headPx: it.far ? 24 : 8 + 10 * act,
     });
   }
 }
@@ -2026,10 +2100,11 @@ function markEl(key, text, cls, title) {
     el = document.createElement('span');
     el.className = `const-label sky-mark ${cls}`;
     el.textContent = text;
-    el.title = title;
     marksLayer.append(el);
     markEls.set(key, el);
   }
+  if (el.textContent !== text) el.textContent = text;
+  if (el.title !== title) el.title = title;
   return el;
 }
 const mkDir = new THREE.Vector3(), mkFwd = new THREE.Vector3(), mkNdc = new THREE.Vector3();
@@ -2057,7 +2132,10 @@ function renderSkyMarks() {
   const seen = new Set();
   if (cometsOn) {
     for (const it of earthComets) {
-      placeMark(markEl(it.c.id, `☄ ${it.c.name}`, 'comet', `${it.c.en}：${it.c.text}`), it.head);
+      const far = it.far ? `（離太陽 ${Math.round(it.r)} AU，太暗看不到）` : '';
+      const farTip = it.far ? `
+現在離太陽 ${it.r.toFixed(1)} AU，沒有彗髮和彗尾，只剩幾公里大的彗核，亮度 20 幾等，肉眼和一般望遠鏡都看不到；畫面上的暗點只是標出位置。` : '';
+      placeMark(markEl(it.c.id, `☄ ${it.c.name}${far}`, 'comet', `${it.c.en}：${it.c.text}${farTip}`), it.head);
       seen.add(it.c.id);
     }
   }
@@ -2441,7 +2519,7 @@ function syncSky() {
   document.body.classList.toggle('skyview', on);
   if (solar) { solar.controls.enabled = solar.on && !on; solar.labelsEl.hidden = !solar.on || on; }
   if (lunar) { lunar.controls.enabled = lunar.on && !on; lunar.labelsEl.hidden = !lunar.on || on; }
-  $('sky-body').value = want ?? (lunarOn() ? 'moon' : solarOn() ? skyPlanet : 'earth'); // 沒在仰望時顯示按「仰望」會站在哪裡
+  $('sky-body').value = want ?? (lunarOn() ? 'moon' : solarOn() ? skyPlanet : siteKey === 'taiwan' ? 'earth' : `site:${siteKey}`); // 沒在仰望時顯示按「仰望」會站在哪裡
   if (changed || on) applySkySpeed(on);
   if (changed) updateHint();
 }
@@ -2459,7 +2537,11 @@ function applySkySpeed(on) {
 $('sky-body').addEventListener('change', (e) => {
   const id = e.target.value;
   if (view !== 'sky') setView('sky');
-  if (id === 'earth') { setSolar(false); setLunar(false); }
+  if (id === 'earth' || id.startsWith('site:')) {
+    setSolar(false); setLunar(false);
+    setSite(id === 'earth' ? 'taiwan' : id.slice(5));
+    if (siteKey !== 'taiwan' && !auroraOn) setAuroraOn(true);
+  }
   else if (id === 'moon') setLunar(true);
   else { skyPlanet = id; setSolar(true); }
   syncSky();
@@ -2774,6 +2856,8 @@ function adjustSpaceCamera() {
 
 function frame() {
   const ms = clockMs();
+  stormAudio.setActive(stormOn && view === 'sky' && !otherView() && !document.hidden);
+  stormAudio.setRain(storm.rain);
   // 太陽系、月球視角看不到地球畫面，但右邊清單的仰角、方位還是要更新
   // 上方太陽、月亮的仰角方位也一樣
   if (otherView()) {
@@ -2836,7 +2920,8 @@ function frame() {
   geomag.update(geomagOn && view === 'space', earthUniforms.sunDir.value);
   aurora.update({
     on: auroraOn, space: view === 'space', sunDir: earthUniforms.sunDir.value, kp: auroraKp(),
-    sky: view === 'sky' ? auroraSkyStrength() * (1 - skyGlow) : 0, camera, up, east, north,
+    sky: view === 'sky' && siteKey === 'taiwan' ? auroraSkyStrength() * (1 - skyGlow) : 0,
+    real: view === 'sky' && siteKey !== 'taiwan' ? 1 - skyGlow : 0, camera, up, east, north, // 台灣離極光橢圓太遠，不用算
   });
   placeMagPoles();
   storm.update({
@@ -2854,7 +2939,7 @@ function frame() {
 // 天空亮度：太空俯瞰是全黑的太空；仰望時依太陽仰角（−18° 天文曙暮光 → 地平線上）調亮天空、藏星星
 function updateSkyLight() {
   skyDome.visible = view === 'sky';
-  if (view !== 'sky') { skyGlow = 0; setSkyBrightness(stars, { glow: 0 }); return; }
+  if (view !== 'sky') { skyGlow = 0; sunMoon.moonUniforms.skyGlow.value = 0; setSkyBrightness(stars, { glow: 0 }); return; }
   ground.position.copy(camera.position);
   ground.scale.setScalar(camera.far * 0.6);
   ground.quaternion.setFromUnitVectors(Y_AXIS, up);
@@ -2862,6 +2947,7 @@ function updateSkyLight() {
   const glow = THREE.MathUtils.smoothstep(sunEl, -18, -1);
   skyGlow = glow;
   skySunEl = sunEl;
+  sunMoon.moonUniforms.skyGlow.value = glow; // 天越亮，月亮暗面越透明
   setSkyBrightness(stars, { glow, twinkle: true, time: performance.now() / 1000, zenith: up });
   skyDome.position.copy(camera.position);
   skyDome.scale.setScalar(camera.far * 0.5);
@@ -2896,6 +2982,7 @@ function showKeyNotice(reason) {
 async function start() {
   const config = await api('/api/config');
   observer = config.observer;
+  homeObserver = { ...observer };
   if (config.version) $('version').textContent = `v${config.version}`;
   observerGd = { latitude: observer.lat * DEG, longitude: observer.lng * DEG, height: (observer.alt || 0) / 1000 };
   buildObserver();
@@ -2988,6 +3075,8 @@ async function start() {
   let stormStart = params.get('storm') === '1';
   try { stormStart ||= localStorage.getItem(STORM_KEY) === '1'; } catch { /* optional */ }
   if (stormStart) setStormOn(true);
+  const siteParam = params.get('site');
+  if (EARTH_SITES[siteParam]) { setSite(siteParam); if (!auroraOn) setAuroraOn(true); syncSky(); }
   let cometsStart = params.get('comets') === '1';
   try { cometsStart ||= localStorage.getItem(COMETS_KEY) === '1'; } catch { /* optional */ }
   if (cometsStart) setCometsOn(true);

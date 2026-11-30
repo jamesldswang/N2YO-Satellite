@@ -95,7 +95,7 @@ export class SunMoon {
     this.sun.renderOrder = -5;
 
     this.moonUniforms = {
-      map: { value: null }, sunDir: { value: new THREE.Vector3(1, 0, 0) }, ready: { value: 0 }, boost: { value: 0 },
+      map: { value: null }, sunDir: { value: new THREE.Vector3(1, 0, 0) }, ready: { value: 0 }, boost: { value: 0 }, skyGlow: { value: 0 }, earthshine: { value: 0.06 },
       // 透視校正：沿 squashDir（世界座標）壓成 squash 倍，抵消畫面邊緣的拉長（update() 依月亮離畫面中心的角度設定）
       squashDir: { value: new THREE.Vector3(1, 0, 0) }, squash: { value: 1 },
     };
@@ -115,18 +115,27 @@ export class SunMoon {
             gl_Position = projectionMatrix * viewMatrix * vec4(c + w, 1.0);
           }`,
         fragmentShader: /* glsl */ `
-          uniform sampler2D map; uniform vec3 sunDir; uniform float ready, boost;
+          uniform sampler2D map; uniform vec3 sunDir; uniform float ready, boost, skyGlow, earthshine;
           varying vec2 vUv; varying vec3 vN;
           void main() {
             vec3 albedo = ready > 0.5 ? texture2D(map, vUv).rgb : vec3(0.6);
             float d = dot(normalize(vN), sunDir);
             float lit = smoothstep(-0.03, 0.12, d);
-            // 暗面留一點地照，看得出月亮的輪廓
-            vec3 soft = albedo * (0.06 + 1.9 * lit);
+            // 暗面只有地照（依月相，月牙時才明顯）
+            vec3 soft = albedo * (earthshine + 1.9 * lit);
             // 光影增強：晨昏線更銳利、暗面幾乎全黑，亮面依入射角變化（看得出球體）
             vec3 strong = albedo * (0.012 + 2.3 * smoothstep(-0.01, 0.03, d) * (0.35 + 0.75 * sqrt(max(d, 0.0))));
-            gl_FragColor = vec4(min(mix(soft, strong, boost), vec3(1.0)), 1.0);
+            // 仰望時：大氣在月亮前面，天空的光會疊在月亮上。所以白天月亮的光是「加」在藍天上——
+            // 亮面變得淡淡的，暗面看不到（只剩後面的天空）；夜晚天空是黑的，整顆不透明（暗面擋住星星，留一點地照）。
+            // 預乘混色：輸出 = 月亮的光 + 天空 × (1 − a)，a = 1 − 天空亮度
+            vec3 col = min(mix(soft, strong, boost), vec3(1.0));
+            float dark = 1.0 - mix(lit, smoothstep(-0.01, 0.03, d), boost);
+            col *= 1.0 - dark * skyGlow;  // 白天地照看不到
+            gl_FragColor = vec4(col, 1.0 - skyGlow);
           }`,
+        transparent: true,
+        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+        blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       }),
     );
     this.moon.visible = false;
@@ -185,6 +194,8 @@ export class SunMoon {
     const east = this._y.crossVectors(sunDir, dir).y > 0;
     const angle = Math.acos(cos) / DEG;
     this.moonInfo = { dist: m.dist * EARTH_KM, illum: (1 - cos) / 2, elong: east ? angle : 360 - angle };
+    // 地照：細細的月牙時最明顯（地球從月球看接近「滿地」），上弦、下弦之後幾乎看不到，滿月時沒有
+    this.moonUniforms.earthshine.value = 0.003 + 0.07 * Math.pow(1 - this.moonInfo.illum, 4);
 
     this.moon.visible = this.moonOn;
     this.orbit.visible = this.moonOn && this.showOrbits;

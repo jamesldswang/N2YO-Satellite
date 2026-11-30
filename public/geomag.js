@@ -149,13 +149,24 @@ export class Geomag {
 }
 
 // ---------- 極光 ----------
+// 極光橢圓（偶極磁緯）：中心 OVAL_LAT0 − OVAL_PER_KP × Kp，日側高 4°、夜側低 4°。
+// Kp 3 時午夜約 63.7°（特羅姆瑟磁緯約 67.5°，抬頭看得到），Kp 9 時午夜約 54°。
+export const OVAL_LAT0 = 72.5, OVAL_PER_KP = 1.6;
+export function ovalMidnightLat(kp) { return OVAL_LAT0 - OVAL_PER_KP * kp - 4; }
+// 地理經緯度 → 偶極磁緯（度）
+export function magLatitude(lat, lng) {
+  const r = Math.PI / 180, a = DIPOLE_NORTH.lat * r, b = DIPOLE_NORTH.lng * r;
+  const s = Math.sin(lat * r) * Math.sin(a) + Math.cos(lat * r) * Math.cos(a) * Math.cos(lng * r - b);
+  return Math.asin(Math.max(-1, Math.min(1, s))) / r;
+}
 const AURORA_GLSL = AXIS_GLSL + /* glsl */ `
   uniform float kp;
+  const float OVAL_LAT0 = ${OVAL_LAT0.toFixed(2)}, OVAL_PER_KP = ${OVAL_PER_KP.toFixed(2)};
   // 極光橢圓的磁緯（度）：Kp 越大越往低緯；日側（MLT 12 時）高、夜側（0 時）低；加上慢慢扭動的波紋
   float ovalLat(float phi) {
     vec2 s = vec2(dot(sunDir, m1), dot(sunDir, m2));
     float noonPhi = atan(s.y, s.x);
-    float lam0 = 70.5 - 2.1 * kp;
+    float lam0 = OVAL_LAT0 - OVAL_PER_KP * kp;
     return lam0 + 4.0 * cos(phi - noonPhi) + 1.1 * sin(phi * 5.0 + time * 0.25) + 0.5 * sin(phi * 13.0 - time * 0.6);
   }
 `;
@@ -185,32 +196,85 @@ export class Aurora {
       sunDir: { value: new THREE.Vector3(1, 0, 0) }, time: { value: 0 }, kp: { value: 3 },
     };
     for (const hemi of [1, -1]) this.group.add(this.curtain(hemi), this.band(hemi));
-    // 台灣仰望：北方低空的紅色極光（跟著鏡頭的半球）
+    // 仰望的極光（跟著鏡頭的半球）。兩部分：
+    // 1. 真的極光：從觀測點沿視線往上走，穿過 90–500 km 的大氣層，每一步算那個點的磁緯、磁經，
+    //    看它離極光橢圓（ovalLat，和太空俯瞰同一個）多遠，加上光的高度分布（下緣約 100 km 的粉紫、
+    //    100–200 km 的綠、200 km 以上的紅），沿視線累加。所以在特羅姆瑟、費爾班克斯會看到頭頂的綠色光簾，
+    //    橢圓在南方時就是南方天空的弧，越接近地平線路徑越長越亮，也和真的一樣。
+    // 2. 低緯的紅色極光（strength）：台灣只有超級磁暴才看得到，真的橢圓還是太遠，所以另外畫北方低空的紅光（模擬）
     this.skyUniforms = {
       up: { value: new THREE.Vector3(0, 1, 0) }, east: { value: new THREE.Vector3(1, 0, 0) }, north: { value: new THREE.Vector3(0, 0, -1) },
-      time: { value: 0 }, strength: { value: 0 },
+      time: { value: 0 }, strength: { value: 0 }, real: { value: 0 }, obs: { value: new THREE.Vector3(0, 1, 0) },
+      P: this.uniforms.P, m1: this.uniforms.m1, m2: this.uniforms.m2, sunDir: this.uniforms.sunDir, kp: this.uniforms.kp,
     };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.ShaderMaterial({
       uniforms: this.skyUniforms,
       vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 up, east, north;
-        uniform float time, strength;
+      fragmentShader: AURORA_GLSL + /* glsl */ `
+        uniform vec3 up, east, north, obs;
+        uniform float strength, real;
         varying vec3 vDir;
+        float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+        float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+        // 光簾沿著磁經的明暗：細的光柱（射線）＋慢慢移動的亮塊
+        float rays(float phi) {
+          float r = n1(phi * 900.0 + time * 0.6) * 0.6 + n1(phi * 2300.0 - time * 1.1) * 0.4;
+          float blob = n1(phi * 70.0 - time * 0.12) * 0.7 + n1(phi * 23.0 + time * 0.05) * 0.5;
+          return pow(r, 1.6) * (0.35 + blob);
+        }
+        vec3 realAurora(vec3 d) {
+          float b = dot(obs, d);
+          vec3 acc = vec3(0.0);
+          float tPrev = -1.0;
+          const int N = 28;
+          for (int i = 0; i <= N; i++) {
+            float x = float(i) / float(N);
+            float alt = 88.0 + 420.0 * x * x;               // km，低的地方取樣密
+            float r = 1.0 + alt / 6371.0;
+            float t = -b + sqrt(max(0.0, b * b - 1.0 + r * r)); // 視線碰到這層的距離（地球半徑）
+            if (tPrev < 0.0) { tPrev = t; continue; }
+            float ds = t - tPrev;
+            tPrev = t;
+            vec3 n = normalize(obs + d * t);
+            float sl = dot(n, P);
+            float lam = asin(clamp(sl, -1.0, 1.0)) / ${DEG};
+            float phi = atan(dot(n, m2), dot(n, m1));
+            // 光簾的皺褶：沿磁經彎來彎去、慢慢移動
+            float fold = 0.55 * sin(phi * 38.0 + time * 0.09 + 2.2 * sin(phi * 11.0 - time * 0.05))
+                       + 0.25 * sin(phi * 140.0 - time * 0.3);
+            float dl = abs(lam) - (ovalLat(phi) + fold);
+            float w = 0.28 + 0.04 * kp;
+            float arc = exp(-dl * dl / (w * w))                                   // 主要的光簾
+                      + 0.55 * exp(-pow((dl - 1.6 - 0.15 * kp) / (w * 0.8), 2.0)) // 靠極區的第二道
+                      + 0.12 * exp(-pow((dl + 1.2) / 1.6, 2.0));                  // 往赤道側的漫射光
+            float night = smoothstep(0.12, -0.18, dot(n, sunDir));
+            if (arc * night < 0.002) continue;
+            float green = smoothstep(92.0, 104.0, alt) * exp(-max(0.0, alt - 108.0) / 42.0);
+            float red = smoothstep(150.0, 260.0, alt) * exp(-max(0.0, alt - 260.0) / 160.0);
+            float purple = exp(-pow((alt - 96.0) / 5.0, 2.0)) * (0.3 + 0.1 * kp);
+            float ray = rays(phi + dl * 0.0004);
+            vec3 c = vec3(0.22, 1.0, 0.42) * green + vec3(1.0, 0.18, 0.3) * red * 0.32 + vec3(0.85, 0.3, 0.9) * purple;
+            acc += c * arc * night * (0.25 + 1.3 * ray) * ds;
+          }
+          return acc * 150.0;
+        }
         void main() {
           vec3 d = normalize(vDir);
           float h = dot(d, up);
           if (h <= 0.0) discard;
-          float az = atan(dot(d, east), dot(d, north)); // 0 = 正北
-          float spread = exp(-pow(az / 0.75, 2.0));
-          // 低緯看到的極光：紅色（高空的 630 nm）為主、偏紫紅，底部偶爾帶一點粉紅；垂直的光柱慢慢飄
-          // 光柱：粗細、間距不規則，慢慢飄動、明暗起伏
-          float rays = 0.5 + 0.5 * sin(az * 38.0 + 3.0 * sin(az * 7.0 + time * 0.4) + 1.5 * sin(az * 17.0 - time * 0.23) + time * 0.5);
-          rays *= 0.55 + 0.45 * sin(az * 11.0 - time * 0.31 + sin(az * 3.0 + time * 0.17) * 2.0);
-          rays = 0.25 + 0.95 * rays;
-          float glow = exp(-h * 4.5) * spread;
-          vec3 col = mix(vec3(0.95, 0.12, 0.3), vec3(0.75, 0.2, 0.75), smoothstep(0.05, 0.35, h));
-          gl_FragColor = vec4(col * glow * rays * strength, 1.0);
+          vec3 col = vec3(0.0);
+          if (strength > 0.0) {
+            float az = atan(dot(d, east), dot(d, north)); // 0 = 正北
+            float spread = exp(-pow(az / 0.75, 2.0));
+            // 低緯看到的極光：紅色（高空的 630 nm）為主、偏紫紅；垂直的光柱慢慢飄
+            float rr = 0.5 + 0.5 * sin(az * 38.0 + 3.0 * sin(az * 7.0 + time * 0.4) + 1.5 * sin(az * 17.0 - time * 0.23) + time * 0.5);
+            rr *= 0.55 + 0.45 * sin(az * 11.0 - time * 0.31 + sin(az * 3.0 + time * 0.17) * 2.0);
+            rr = 0.25 + 0.95 * rr;
+            float glow = exp(-h * 4.5) * spread;
+            col += mix(vec3(0.95, 0.12, 0.3), vec3(0.75, 0.2, 0.75), smoothstep(0.05, 0.35, h)) * glow * rr * strength;
+          }
+          if (real > 0.0) col += realAurora(d) * real * (0.9 + 0.08 * kp);
+          gl_FragColor = vec4(col, 1.0);
         }`,
       side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
     }));
@@ -301,19 +365,21 @@ export class Aurora {
     return mesh;
   }
 
-  // space：太空俯瞰顯示極光橢圓；sky：台灣仰望的強度（0 = 不顯示）
-  update({ on, space, sunDir, kp, sky = 0, camera, up, east, north }) {
+  // space：太空俯瞰顯示極光橢圓；sky：低緯紅色極光的強度（0 = 不顯示）；real：真的極光橢圓的亮度（仰望時 1 − 天空亮度）
+  update({ on, space, sunDir, kp, sky = 0, real = 0, camera, up, east, north }) {
     const t = (performance.now() / 1000) % 10000;
     this.group.visible = on && space;
     this.uniforms.sunDir.value.copy(sunDir);
     this.uniforms.time.value = t;
     this.uniforms.kp.value = kp;
-    this.sky.visible = on && sky > 0;
+    this.sky.visible = on && (sky > 0 || real > 0);
     if (this.sky.visible) {
       const u = this.skyUniforms;
       u.up.value.copy(up); u.east.value.copy(east); u.north.value.copy(north);
+      u.obs.value.copy(up);
       u.time.value = t;
       u.strength.value = sky;
+      u.real.value = real;
       this.skyGroup.position.copy(camera.position);
       this.sky.scale.setScalar(camera.far * 0.42);
     }
