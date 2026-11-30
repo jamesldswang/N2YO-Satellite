@@ -95,7 +95,7 @@ export class SunMoon {
     this.sun.renderOrder = -5;
 
     this.moonUniforms = {
-      map: { value: null }, sunDir: { value: new THREE.Vector3(1, 0, 0) }, ready: { value: 0 },
+      map: { value: null }, sunDir: { value: new THREE.Vector3(1, 0, 0) }, ready: { value: 0 }, boost: { value: 0 },
     };
     this.moon = new THREE.Mesh(
       new THREE.SphereGeometry(MOON_KM / EARTH_KM, 64, 32),
@@ -109,13 +109,17 @@ export class SunMoon {
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }`,
         fragmentShader: /* glsl */ `
-          uniform sampler2D map; uniform vec3 sunDir; uniform float ready;
+          uniform sampler2D map; uniform vec3 sunDir; uniform float ready, boost;
           varying vec2 vUv; varying vec3 vN;
           void main() {
             vec3 albedo = ready > 0.5 ? texture2D(map, vUv).rgb : vec3(0.6);
-            float lit = smoothstep(-0.03, 0.12, dot(normalize(vN), sunDir));
+            float d = dot(normalize(vN), sunDir);
+            float lit = smoothstep(-0.03, 0.12, d);
             // 暗面留一點地照，看得出月亮的輪廓
-            gl_FragColor = vec4(min(albedo * (0.06 + 1.9 * lit), vec3(1.0)), 1.0);
+            vec3 soft = albedo * (0.06 + 1.9 * lit);
+            // 光影增強：晨昏線更銳利、暗面幾乎全黑，亮面依入射角變化（看得出球體）
+            vec3 strong = albedo * (0.012 + 2.3 * smoothstep(-0.01, 0.03, d) * (0.35 + 0.75 * sqrt(max(d, 0.0))));
+            gl_FragColor = vec4(min(mix(soft, strong, boost), vec3(1.0)), 1.0);
           }`,
       }),
     );
@@ -140,6 +144,7 @@ export class SunMoon {
     this.orbit.frustumCulled = false;
     this.orbit.visible = false;
     this.orbitAt = -Infinity;
+    this.showOrbits = true; // app.js「軌道」開關
     this.orbitGmst = 0;
 
     scene.add(this.sun, this.moon, this.orbit);
@@ -152,6 +157,8 @@ export class SunMoon {
     this._x = new THREE.Vector3(); this._y = new THREE.Vector3(); this._z = new THREE.Vector3();
     this._m = new THREE.Matrix4();
   }
+
+  setBoost(on) { this.moonUniforms.boost.value = on ? 1 : 0; }
 
   // 每幀呼叫。sunDir：地心看太陽的單位向量；sky：是否台灣仰望視角
   update(ms, sunDir, camera, viewPx, sky = false) {
@@ -173,7 +180,8 @@ export class SunMoon {
     const angle = Math.acos(cos) / DEG;
     this.moonInfo = { dist: m.dist * EARTH_KM, illum: (1 - cos) / 2, elong: east ? angle : 360 - angle };
 
-    this.moon.visible = this.orbit.visible = this.moonOn;
+    this.moon.visible = this.moonOn;
+    this.orbit.visible = this.moonOn && this.showOrbits;
     if (!this.moonOn) return;
     this.updateOrbit(ms);
     this.moon.position.copy(this.moonPos);

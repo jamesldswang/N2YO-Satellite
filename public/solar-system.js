@@ -96,7 +96,7 @@ export class SolarSystem {
     this.labelsEl.hidden = true;
     // 放在地球畫面標籤層的後面（同一層），才不會蓋到右邊的清單
     document.getElementById('labels').after(this.labelsEl);
-    this.items = [{ name: '太陽', pos: new THREE.Vector3(), r: SUN_R, scale: 1, label: this.makeLabel('太陽', 'sun') }];
+    this.items = [{ name: '太陽', pos: new THREE.Vector3(), r: SUN_R, scale: 1, label: this.makeLabel('太陽 Sun', 'sun') }];
 
     this.planets = PLANETS.map((p) => {
       const look = LOOK[p.id];
@@ -117,7 +117,7 @@ export class SolarSystem {
         new THREE.LineBasicMaterial({ color: p.id === 'earth' ? 0x6f9fe0 : 0x8a96a8, transparent: true, opacity: 0.4 }),
       );
       this.scene.add(holder, orbit);
-      const item = { p, mesh, holder, orbit, pos: holder.position, r: look.r, scale: 1, label: this.makeLabel(p.name, p.id === 'earth' ? 'earth' : '') };
+      const item = { p, mesh, holder, orbit, pos: holder.position, r: look.r, scale: 1, label: this.makeLabel(`${p.name} ${p.en}`, p.id === 'earth' ? 'earth' : '') };
       this.items.push(item);
       return item;
     });
@@ -132,10 +132,11 @@ export class SolarSystem {
       new THREE.LineBasicMaterial({ color: 0x9fb4d0, transparent: true, opacity: 0.45 }),
     );
     this.scene.add(this.moon, this.moonOrbit);
-    this.moonItem = { pos: this.moon.position, r: MOON_R, scale: 1, label: this.makeLabel('月亮', 'moon') };
+    this.moonItem = { pos: this.moon.position, r: MOON_R, scale: 1, label: this.makeLabel('月亮 Moon', 'moon') };
     this.items.push(this.moonItem);
 
     this.orbitAt = -Infinity;
+    this.showOrbits = true; // app.js「軌道」開關：行星和月球的軌道線
     this._v = new THREE.Vector3();
     this._m = new THREE.Matrix4();
   }
@@ -190,6 +191,8 @@ export class SolarSystem {
     // 地球放大時月亮的距離跟著放大，月亮才不會跑進地球裡
     const k = this.earth.scale;
     this.moon.position.copy(this.earth.holder.position).addScaledVector(this._v, MOON_DIST * k);
+    for (const it of this.planets) it.orbit.visible = this.showOrbits;
+    this.moonOrbit.visible = this.showOrbits;
     this.moonOrbit.position.copy(this.earth.holder.position);
     this.moonOrbit.scale.setScalar(k);
     this.moonItem.scale = minScale(this.moonItem, MOON_MIN_PX);

@@ -85,6 +85,7 @@ const earthUniforms = {
   dayMap: { value: placeholder(22, 48, 84) },
   nightMap: { value: placeholder(0, 0, 0) },
   sunDir: { value: new THREE.Vector3(1, 0, 0) },
+  boost: { value: 0 }, // 光影增強（setShadeBoost），地球、台灣圖塊、航照共用
 };
 const loader = new THREE.TextureLoader();
 loader.setCrossOrigin('anonymous');
@@ -100,11 +101,18 @@ loadInto(earthUniforms.nightMap, `${TEX}/earth_lights_2048.png`);
 
 // 日夜光影，地球和台灣高解析圖塊共用
 const EARTH_SHADE = `
+  uniform float boost;
   vec3 shade(vec3 dayRgb, vec3 nightRgb, vec3 n) {
     float d = dot(n, sunDir);
     vec3 day = dayRgb * (0.3 + 0.85 * max(d, 0.0));
     vec3 night = dayRgb * 0.13 + nightRgb;
-    return mix(night, day, smoothstep(-0.1, 0.12, d));
+    vec3 soft = mix(night, day, smoothstep(-0.1, 0.12, d));
+    // 光影增強：亮面更亮、暗面更暗，晨昏線變窄並帶一點夕陽的橘紅
+    vec3 tint = mix(vec3(1.0, 0.62, 0.38), vec3(1.0), smoothstep(0.0, 0.22, d));
+    vec3 dayB = dayRgb * (0.05 + 1.25 * pow(max(d, 0.0), 0.7)) * tint;
+    vec3 nightB = dayRgb * 0.03 + nightRgb * 1.3;
+    vec3 strong = mix(nightB, dayB, smoothstep(-0.03, 0.05, d));
+    return mix(soft, strong, boost);
   }`;
 
 const earth = new THREE.Mesh(
@@ -217,18 +225,6 @@ function buildObserver() {
   }
 }
 
-// Colour ring around each model, so the list colours still match and a
-// satellite stays findable when its model is only a few pixels wide.
-const ringTexture = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  g.strokeStyle = '#fff';
-  g.lineWidth = 4;
-  g.beginPath(); g.arc(32, 32, 27, 0, 7); g.stroke();
-  return new THREE.CanvasTexture(c);
-})();
-
 // Lights for the satellite models only; the Earth uses its own shader.
 const sunLight = new THREE.DirectionalLight(0xffffff, 2.6);
 scene.add(sunLight, new THREE.AmbientLight(0xffffff, 0.55));
@@ -237,12 +233,13 @@ scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnviron
 scene.environmentIntensity = 0.8;
 
 const MODEL_PX = 40, MODEL_PX_SELECTED = 60; // on-screen size of a model (longest side)
-const RING_MIN_PX = 16;
 
 const sats = new Map();
 let selectedId = null;
 let view = 'space';
 let spin = false; // 地球自轉模式（見 setSpin）
+// 工具列的「軌道」「邊框」「地標」開關（見 setOrbits、setBorders、setLandmarks），預設都開
+let orbitsOn = true, bordersOn = true, landmarksOn = true, placeNamesOn = true;
 let solar = null;  // 太陽系示意模式（SolarSystem，見 setSolar）
 const solarOn = () => Boolean(solar?.on);
 let panX = 0, panY = 0, panDrag = null; // 太空俯瞰按住滾輪拖曳的畫面平移（像素，見 applyPan）
@@ -266,10 +263,6 @@ function createSat(id) {
   while (used.has(colorIndex) && colorIndex < COLORS.length - 1) colorIndex++;
   const color = new THREE.Color(COLORS[colorIndex]);
 
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: ringTexture, color, sizeAttenuation: false, transparent: true, opacity: 0.7, depthWrite: false,
-  }));
-  sprite.visible = false;
   const model = makeSatModel(modelKind(id, null));
   model.visible = false;
 
@@ -281,6 +274,7 @@ function createSat(id) {
     vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   path.frustumCulled = false;
+  path.visible = orbitsOn;
 
   const link = line([new THREE.Vector3(), new THREE.Vector3()], color, 0.65);
   link.frustumCulled = false;
@@ -288,13 +282,13 @@ function createSat(id) {
 
   const tail = makeTail(color);
 
-  scene.add(sprite, model, path, link, tail);
+  scene.add(model, path, link, tail);
 
   const label = makeLabel('', initialName(id));
   label.addEventListener('click', () => select(id));
 
   const s = {
-    id, colorIndex, color, sprite, model, path, link, tail, label,
+    id, colorIndex, color, model, path, link, tail, label,
     lastPos: new THREE.Vector3(), forward: new THREE.Vector3(),
     name: initialName(id), samples: [], satrec: null, state: null, error: null,
     busy: false, nextFetch: 0, nextTle: 0, pathAt: -Infinity, row: null,
@@ -307,9 +301,8 @@ function createSat(id) {
 }
 
 function removeSat(s) {
-  scene.remove(s.sprite, s.model, s.path, s.link, s.tail);
+  scene.remove(s.model, s.path, s.link, s.tail);
   disposeTail(s.tail);
-  s.sprite.material.dispose();
   disposeModel(s.model);
   s.path.geometry.dispose(); s.path.material.dispose();
   s.link.geometry.dispose(); s.link.material.dispose();
@@ -436,18 +429,13 @@ function stateFromTle(s, ms) {
 function updateSat(s, ms) {
   s.state = sim ? stateFromTle(s, ms) : stateFromSamples(s, ms / 1000);
   if (!s.state) {
-    s.sprite.visible = s.model.visible = s.link.visible = s.tail.visible = false;
+    s.model.visible = s.link.visible = s.tail.visible = false;
     return;
   }
 
   const selected = s.id === selectedId;
   updateTail(s, ms, selected);
-  const modelPx = placeModel(s, selected);
-  s.sprite.position.copy(s.pos);
-  // sizeAttenuation:false sprites are scaled in fractions of the viewport height.
-  s.sprite.scale.setScalar((Math.max(modelPx * 1.25, RING_MIN_PX)) / canvas.clientHeight);
-  s.sprite.material.opacity = selected ? 1 : 0.6;
-  s.sprite.visible = !farView();
+  placeModel(s, selected);
 
   const showLink = view === 'space' && s.state.el > 0;
   s.link.visible = showLink;
@@ -476,7 +464,7 @@ function sgp4Point(s, ms, out, gmst) {
 function updateTail(s, ms, selected) {
   const periodMin = s.satrec ? (2 * Math.PI) / s.satrec.no : Infinity;
   s.tail.visible = false;
-  if (periodMin > 1300 || !sgp4Point(s, ms, tailShift)) return;
+  if (!orbitsOn || periodMin > 1300 || !sgp4Point(s, ms, tailShift)) return;
   tailShift.subVectors(s.pos, tailShift);
   const span = periodMin * 60000 * TAIL_FRACTION;
   const gmst = spin ? sgp4.gstime(new Date(ms)) : undefined; // 地球自轉模式：尾巴也畫在太空座標
@@ -857,7 +845,8 @@ function setView(next) {
   if (view === 'sky') { panX = panY = 0; applyPan(); }
   const space = view === 'space';
   controls.enabled = space;
-  atmosphere.visible = stars.visible = taiwanGroup.visible = space;
+  atmosphere.visible = stars.visible = space;
+  taiwanGroup.visible = space && bordersOn;
   if (!space) { taiwanTiles?.hideAll(); photoTiles?.hideAll(); }
   skyGrid.visible = !space;
   camera.near = space ? 0.05 : 0.0005;
@@ -973,9 +962,9 @@ function updateLabels() {
     placeLabel(s.label, s.pos, Boolean(shown));
   }
   for (const { el, world } of compassLabels) placeLabel(el, world, view === 'sky');
-  placeLabel(taiwanLabel, up, view === 'space' && !hiddenByEarth(up.clone().multiplyScalar(1.001)));
+  placeLabel(taiwanLabel, up, placeNamesOn && view === 'space' && !hiddenByEarth(up.clone().multiplyScalar(1.001)));
   if (homeLabel) {
-    placeLabel(homeLabel, homePos, view === 'space' && !farView() && !hiddenByEarth(homePos.clone().multiplyScalar(1.001)));
+    placeLabel(homeLabel, homePos, landmarksOn && view === 'space' && !farView() && !hiddenByEarth(homePos.clone().multiplyScalar(1.001)));
   }
   placeGridLabel();
   placeSunMoonLabels();
@@ -1212,7 +1201,7 @@ function tickSlow() {
   // 太陽系模式看不到地球畫面，而且倍速可到 100 萬：軌道線、過境預報、回放資料都先不算，回到地球畫面時再算
   const earthShown = !otherView();
   for (const s of sats.values()) {
-    if (earthShown && Math.abs(nowMs - s.pathAt) >= pathEvery) { updatePath(s, nowMs); s.pathAt = nowMs; }
+    if (earthShown && orbitsOn && Math.abs(nowMs - s.pathAt) >= pathEvery) { updatePath(s, nowMs); s.pathAt = nowMs; }
   }
   refreshList();
   updateHint();
@@ -1419,14 +1408,16 @@ function updateStationTip() {
 // 有深度測試，地球背面的線會被擋住。預設關閉，開關記在這個瀏覽器。
 const GRID_KEY = 'graticule-enabled';
 const GRID_STEP = 15;
+const TROPIC_LAT = 23.436; // 黃赤交角（2026 年約 23.436°）
+const EQUATOR_COLOR = 0xff7a7a, TROPIC_COLOR = 0xffb347;
 const graticule = (() => {
   const g = new THREE.Group();
   const R_KM = 0.008 * EARTH_KM;
-  const dashed = (points, strong) => {
+  const dashed = (points, strong, color) => {
     const l = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(points),
       new THREE.LineDashedMaterial({
-        color: strong ? 0xd6e4f5 : 0x8fa6c4, transparent: true, opacity: strong ? 0.75 : 0.45,
+        color: color ?? (strong ? 0xd6e4f5 : 0x8fa6c4), transparent: true, opacity: color ? 0.9 : strong ? 0.75 : 0.45,
         dashSize: 0.025, gapSize: 0.018, depthWrite: false,
       }),
     );
@@ -1439,7 +1430,15 @@ const graticule = (() => {
   for (let lat = -90 + GRID_STEP; lat < 90; lat += GRID_STEP) {
     const ring = [];
     for (let lng = -180; lng <= 180; lng += 2) ring.push(geoToVec(lat, lng, R_KM));
-    const l = dashed(ring, lat === 0);
+    const l = dashed(ring, lat === 0, lat === 0 ? EQUATOR_COLOR : undefined);
+    l.userData.lat = lat;
+    g.add(l);
+  }
+  // 北回歸線、南回歸線（太陽直射的最北、最南緯度 = 黃赤交角）
+  for (const lat of [TROPIC_LAT, -TROPIC_LAT]) {
+    const ring = [];
+    for (let lng = -180; lng <= 180; lng += 2) ring.push(geoToVec(lat, lng, R_KM));
+    const l = dashed(ring, true, TROPIC_COLOR);
     l.userData.lat = lat;
     g.add(l);
   }
@@ -1462,6 +1461,8 @@ let gridPick = null; // { line, world }
 
 function gridName(line) {
   const { lat, lng } = line.userData;
+  if (lat === TROPIC_LAT) return `北回歸線 北緯 ${TROPIC_LAT.toFixed(2)}°`;
+  if (lat === -TROPIC_LAT) return `南回歸線 南緯 ${TROPIC_LAT.toFixed(2)}°`;
   if (lat !== undefined) return lat === 0 ? '赤道 0°' : `${lat > 0 ? '北緯' : '南緯'} ${Math.abs(lat)}°`;
   if (lng === 0) return '本初子午線 0°';
   if (Math.abs(lng) === 180) return '經度 180°';
@@ -1506,6 +1507,7 @@ function pickGrid(clientX, clientY) {
   const candidates = [];
   const latLine = Math.round(lat / GRID_STEP) * GRID_STEP;
   if (Math.abs(latLine) < 90) candidates.push({ key: 'lat', v: latLine, world: geoToVec(latLine, lng, altKm) });
+  for (const t of [TROPIC_LAT, -TROPIC_LAT]) candidates.push({ key: 'lat', v: t, world: geoToVec(t, lng, altKm) });
   let lngLine = Math.round(lng / GRID_STEP) * GRID_STEP;
   if (lngLine === 180) lngLine = -180;
   candidates.push({ key: 'lng', v: lngLine, world: geoToVec(lat, lngLine, altKm) });
@@ -1543,6 +1545,67 @@ function setGraticule(on) {
   try { localStorage.setItem(GRID_KEY, on ? '1' : '0'); } catch { /* optional */ }
 }
 $('grid-toggle').addEventListener('click', () => setGraticule(!graticule.visible));
+
+// 「軌道」「邊框」「地標」開關，記在 localStorage（'0' = 關），網址 ?orbits=0、?borders=0、?landmarks=0 也能關
+function saveToggle(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* optional */ } }
+function loadToggle(key, param) {
+  if (new URLSearchParams(location.search).get(param) === '0') return false;
+  try { return localStorage.getItem(key) !== '0'; } catch { return true; }
+}
+// 軌道：每顆衛星的軌道線和尾巴（關掉時也不再重算軌道線）、月球軌道、太陽系的行星和月球軌道、繞月衛星軌道
+const ORBITS_KEY = 'orbits-enabled';
+function setOrbits(on) {
+  orbitsOn = on;
+  for (const s of sats.values()) {
+    s.path.visible = on;
+    if (on) s.pathAt = -Infinity; // 關著的時候沒有重算，打開時馬上重畫
+    else s.tail.visible = false;
+  }
+  sunMoon.showOrbits = on;
+  if (solar) solar.showOrbits = on;
+  if (lunar) lunar.showOrbits = on;
+  $('orbits-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(ORBITS_KEY, on);
+}
+$('orbits-toggle').addEventListener('click', () => setOrbits(!orbitsOn));
+// 邊框：台灣的海岸線（青色）
+const BORDERS_KEY = 'borders-enabled';
+function setBorders(on) {
+  bordersOn = on;
+  if (!on) taiwanGroup.visible = false; // 打開時由 adjustSpaceCamera() 依高度決定
+  $('borders-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(BORDERS_KEY, on);
+}
+$('borders-toggle').addEventListener('click', () => setBorders(!bordersOn));
+// 地標：My Home 水滴圖標
+const LANDMARKS_KEY = 'landmarks-enabled';
+function setLandmarks(on) {
+  landmarksOn = on;
+  $('landmarks-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(LANDMARKS_KEY, on);
+}
+$('landmarks-toggle').addEventListener('click', () => setLandmarks(!landmarksOn));
+// 地名：「台灣」和 My Home 的文字（水滴圖標由「地標」控制）
+const PLACE_NAMES_KEY = 'place-names-enabled';
+function setPlaceNames(on) {
+  placeNamesOn = on;
+  homeLabel?.classList.toggle('no-name', !on);
+  $('names-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(PLACE_NAMES_KEY, on);
+}
+$('names-toggle').addEventListener('click', () => setPlaceNames(!placeNamesOn));
+// 光影增強：地球（含台灣圖塊）、地球畫面的月亮、月球視角的月球和地球。預設關
+const SHADE_KEY = 'shade-boost';
+let shadeBoost = false;
+function setShadeBoost(on) {
+  shadeBoost = on;
+  earthUniforms.boost.value = on ? 1 : 0;
+  sunMoon.setBoost(on);
+  lunar?.setBoost(on);
+  $('shade-toggle').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem(SHADE_KEY, on ? '1' : '0'); } catch { /* optional */ }
+}
+$('shade-toggle').addEventListener('click', () => setShadeBoost(!shadeBoost));
 
 // 左上角「⚙ 設定」：收起／展開工具列的所有設定按鈕（預設收起，記在 localStorage）
 const TOOLBAR_KEY = 'toolbar-open';
@@ -1639,8 +1702,8 @@ $('spin-toggle').addEventListener('click', () => setSpin(!spin));
 // 太陽、月亮（sun-moon.js）：一直顯示（沒有開關）。設定列顯示從台灣看的仰角、方位（月亮再加月相）。
 const sunMoon = new SunMoon(scene, TEX);
 sunMoon.sunOn = sunMoon.moonOn = true;
-const sunLabel = makeLabel('place', '太陽');
-const moonLabel = makeLabel('place', '月亮');
+const sunLabel = makeLabel('place', '太陽 Sun');
+const moonLabel = makeLabel('place', '月亮 Moon');
 // 從台灣看的仰角、方位（world：場景座標）
 const topoDir = new THREE.Vector3();
 function lookFromTaiwan(world) {
@@ -1679,6 +1742,7 @@ function setSolar(on) {
   if (on === solarOn()) return;
   if (on && lunarOn()) setLunar(false);
   solar ??= new SolarSystem(canvas, earthUniforms.dayMap);
+  solar.showOrbits = orbitsOn;
   solar.setOn(on);
   resize();
   controls.enabled = !on && view === 'space';
@@ -1835,6 +1899,8 @@ function setLunar(on) {
   if (on && solarOn()) setSolar(false);
   if (!lunar) {
     lunar = new LunarView(canvas, earthUniforms.dayMap, TEX);
+    lunar.showOrbits = orbitsOn;
+    lunar.setBoost(shadeBoost);
     // 衛星模型是金屬材質，要有環境反射才不會是黑的（和地球畫面共用同一張）
     lunar.scene.environment = scene.environment;
     lunar.scene.environmentIntensity = scene.environmentIntensity;
@@ -2114,7 +2180,7 @@ function adjustSpaceCamera() {
     camera.updateProjectionMatrix();
   }
   // 拉近到高解析影像看得清楚時，粗略的台灣輪廓線反而擋住海岸線
-  taiwanGroup.visible = alt > 400 / EARTH_KM;
+  taiwanGroup.visible = bordersOn && alt > 400 / EARTH_KM;
 }
 
 function frame() {
@@ -2251,6 +2317,13 @@ async function start() {
   let gridOn = params.get('grid') === '1';
   try { gridOn ||= localStorage.getItem(GRID_KEY) === '1'; } catch { /* optional */ }
   if (gridOn) setGraticule(true);
+  setOrbits(loadToggle(ORBITS_KEY, 'orbits'));
+  setBorders(loadToggle(BORDERS_KEY, 'borders'));
+  setLandmarks(loadToggle(LANDMARKS_KEY, 'landmarks'));
+  setPlaceNames(loadToggle(PLACE_NAMES_KEY, 'names'));
+  let shadeOn = params.get('shade') === '1';
+  try { shadeOn ||= localStorage.getItem(SHADE_KEY) === '1'; } catch { /* optional */ }
+  if (shadeOn) setShadeBoost(true);
   let spinOn = params.get('spin') === '1';
   try { spinOn ||= localStorage.getItem(SPIN_KEY) === '1'; } catch { /* optional */ }
   if (spinOn) setSpin(true);

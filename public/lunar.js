@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { moonAxes, stateAt, keplerOrbit, MOON_KM } from './lunar-math.js';
+
+const BUMP_SCALE = 0.6; // 光影增強時月面凹凸的強度
 import { makeSatModel, setModelLit } from './models.js';
 
 const DEG = Math.PI / 180;
@@ -103,7 +105,9 @@ export class LunarView {
 
     this.stars = starField();
     this.scene.add(this.stars);
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.12)); // 暗面留一點（地照）
+    this.ambient = new THREE.AmbientLight(0xffffff, 0.12); // 暗面留一點（地照）
+    this.scene.add(this.ambient);
+    this.boost = false;
     this.sunLight = new THREE.DirectionalLight(0xffffff, 2.4);
     this.scene.add(this.sunLight, this.sunLight.target);
 
@@ -123,6 +127,7 @@ export class LunarView {
         t.anisotropy = 8;
         this.moonMat.map?.dispose();
         this.moonMat.map = t;
+        if (this.boost) this.moonMat.bumpMap = t;
         this.moonMat.color.set(0xffffff);
         this.moonMat.needsUpdate = true;
         loadNext(i + 1);
@@ -143,9 +148,10 @@ export class LunarView {
     this.labelsEl.hidden = true;
     document.getElementById('labels').after(this.labelsEl);
     this.earthLabel = this.makeLabel('地球', 'earth');
-    this.sunLabel = this.makeLabel('太陽', 'sun');
+    this.sunLabel = this.makeLabel('太陽 Sun', 'sun');
 
     const dot = dotTexture();
+    this.showOrbits = true; // app.js「軌道」開關：繞月衛星的軌道線
     this.sats = new Map(); // id -> { name, point, orbit, label, color, pos, info }
     for (const [id, color] of Object.entries(COLORS)) {
       const g = new THREE.BufferGeometry();
@@ -317,7 +323,7 @@ export class LunarView {
         orb.pts.forEach((p, i) => { toScene(p, this._v); attr.setXYZ(i, this._v.x, this._v.y, this._v.z); });
         attr.needsUpdate = true;
       }
-      sat.orbit.visible = Boolean(orb);
+      sat.orbit.visible = Boolean(orb) && this.showOrbits;
       sat.period = orb ? orb.period : 0;
       sat.alt = Math.hypot(st.s[0], st.s[1], st.s[2]) - MOON_KM;
       sat.speed = Math.hypot(st.s[3], st.s[4], st.s[5]);
@@ -348,6 +354,16 @@ export class LunarView {
 
   // 滾輪之前：游標指在月面上的話，把旋轉中心沿著視線移到那一點的深度（畫面不會動），
   // 這樣 zoomToCursor 會剛好往那一點靠近，縮放速度也依離月面的距離
+  // 光影增強：環境光幾乎關掉、太陽更亮，月面用貼圖本身當凹凸貼圖（坑洞在晨昏線附近有陰影）
+  setBoost(on) {
+    this.boost = on;
+    this.ambient.intensity = on ? 0.025 : 0.12;
+    this.sunLight.intensity = on ? 3.1 : 2.4;
+    this.moonMat.bumpMap = on ? this.moonMat.map : null;
+    this.moonMat.bumpScale = BUMP_SCALE;
+    this.moonMat.needsUpdate = true;
+  }
+
   focusUnderCursor(e) {
     if (!this.on) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -468,7 +484,7 @@ export class LunarView {
     const eDist = this.camera.position.distanceTo(this.earthPos);
     const ePx = (EARTH_R * this.earth.scale.x) / (eDist * pxScale);
     const km = Math.round(this.earthPos.length() * MOON_KM / 1000) * 1000;
-    const eText = `地球 ${km.toLocaleString()} km`;
+    const eText = `地球 Earth ${km.toLocaleString()} km`;
     if (this.earthLabel.textContent !== eText) this.earthLabel.textContent = eText;
     this.place(this.earthLabel, this.earthPos, ePx * 0.7 + 4, this.earth.visible && !this.hiddenByMoon(this.earthPos));
     this.place(this.sunLabel, this.sun.position, 18, this.sun.visible && !this.hiddenByMoon(this.sun.position));

@@ -42,6 +42,7 @@ export class TaiwanTiles {
         nightMap: earthUniforms.nightMap,
         dayMap: earthUniforms.dayMap,
         sunDir: earthUniforms.sunDir,
+        boost: earthUniforms.boost,
         bounds: { value: new THREE.Vector4(west, south, west + size, south + size) },
         alpha: { value: 1 },
         nightGain: { value: 1 },
@@ -135,6 +136,7 @@ export class TaiwanTiles {
     mat.uniforms.dayMap = this.material.uniforms.dayMap;
     mat.uniforms.sunDir = this.material.uniforms.sunDir;
     mat.uniforms.nightGain = this.material.uniforms.nightGain;
+    mat.uniforms.boost = this.material.uniforms.boost;
     mat.uniforms.seaMask = this.material.uniforms.seaMask;
     mat.uniforms.map.value = tex;
     const mesh = new THREE.Mesh(geo, mat);

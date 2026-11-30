@@ -41,6 +41,7 @@ export class PhotoTiles {
         map: { value: null },
         nightMap: earthUniforms.nightMap,
         sunDir: earthUniforms.sunDir,
+        boost: earthUniforms.boost,
         seaMask,
         bounds: { value: new THREE.Vector4(west, south, west + size, south + size) },
         alpha: { value: 1 },
@@ -126,7 +127,7 @@ export class PhotoTiles {
       .setIndex(index);
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), t.sphere.radius);
     const mat = this.material.clone();
-    for (const name of ['nightMap', 'sunDir', 'seaMask', 'bounds']) mat.uniforms[name] = this.material.uniforms[name];
+    for (const name of ['nightMap', 'sunDir', 'seaMask', 'bounds', 'boost']) mat.uniforms[name] = this.material.uniforms[name];
     mat.uniforms.map.value = tex;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.copy(c);

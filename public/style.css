@@ -58,6 +58,8 @@ body.solar #labels, body.solar #altitude, body.lunar #labels, body.lunar #altitu
 .label.place { background: none; color: var(--accent); font-weight: 600; pointer-events: none; }
 /* 我家：水滴圖標，尖端對準座標（padding 5 + 圖標半寬 9 = 14；高 24） */
 .label.home { pointer-events: auto; cursor: pointer; margin: -24px 0 0 -14px; height: 24px; line-height: 24px; color: #ff8fab; text-shadow: 0 0 3px #000, 0 0 6px #000; }
+.label.home.no-name { font-size: 0; }
+.label.home.no-name::before { margin-right: 0; }
 .label.home::before { content: ''; display: inline-block; width: 18px; height: 24px; margin-right: 3px; vertical-align: top;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'%3E%3Cpath d='M12 1C6 1 1 5.9 1 12c0 8.2 11 19 11 19s11-10.8 11-19C23 5.9 18 1 12 1z' fill='%23ff4d6d' stroke='%23fff' stroke-width='1.5'/%3E%3Ccircle cx='12' cy='12' r='4.2' fill='%23fff'/%3E%3C/svg%3E") center / contain no-repeat;
   filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
@@ -88,6 +90,7 @@ body.solar #labels, body.solar #altitude, body.lunar #labels, body.lunar #altitu
 .starlink { display: flex; align-items: center; gap: 8px; }
 #starlink-toggle[aria-pressed="true"] { background: #d9f1ff; color: #0b1622; font-weight: 600; }
 #clouds-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
+#orbits-toggle[aria-pressed="true"], #borders-toggle[aria-pressed="true"], #landmarks-toggle[aria-pressed="true"], #names-toggle[aria-pressed="true"], #shade-toggle[aria-pressed="true"],
 #grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
 #clouds-info.stale, #weather-info.stale { color: var(--accent); }
 #clouds-info.forecast { color: #9fd3ff; }
