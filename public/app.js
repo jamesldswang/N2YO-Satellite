@@ -960,9 +960,17 @@ function updateHint() {
   }
   const extra = auroraHintText?.();
   if (extra) text = `${extra}・${text}`;
-  if ($('hint').textContent !== text) $('hint').textContent = text;
+  // 跑馬燈：文字放在內層 span 捲動；只換文字不重設動畫，速度依字數（約每秒 4 個字）
+  const hint = $('hint');
+  let mq = hint.firstElementChild;
+  if (!mq) { mq = document.createElement('span'); mq.className = 'marquee'; hint.replaceChildren(mq); }
+  if (mq.textContent !== text) {
+    mq.textContent = text;
+    const secs = `${Math.max(20, Math.round(text.length / 4 / 5) * 5)}s`;
+    if (hint.style.getPropertyValue('--marquee-s') !== secs) hint.style.setProperty('--marquee-s', secs);
+  }
   // 左下角的鏡頭高度跟著提示列的實際高度往上讓（提示列可能折成好幾行）
-  const hh = `${$('hint').offsetHeight || 18}px`;
+  const hh = `${hintOn ? $('hint').offsetHeight || 18 : 0}px`;
   if (document.body.style.getPropertyValue('--hint-h') !== hh) document.body.style.setProperty('--hint-h', hh);
 }
 
@@ -1720,6 +1728,18 @@ function setMilkyWayOn(on) {
   saveToggle(MILKY_WAY_KEY, on);
 }
 $('milkyway-toggle').addEventListener('click', () => setMilkyWayOn(!milkyWayOn));
+
+// 跑馬燈：畫面最下面的提示列（預設開，網址 ?hint=0 關）。音控說「跑馬燈關」「念跑馬燈」（voice.js）
+const HINT_KEY = 'hint-enabled';
+let hintOn = true;
+function setHintOn(on) {
+  hintOn = on;
+  document.body.classList.toggle('hint-off', !on);
+  $('hint-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(HINT_KEY, on);
+  updateHint(); // 鏡頭高度跟著往下／往上
+}
+$('hint-toggle').addEventListener('click', () => setHintOn(!hintOn));
 
 // 星座：全天 88 星座的連線和名稱（constellations.js），黃道 12 星座有霓虹效果；滑鼠停在名稱上看說明
 // （黃道星座註明月份和占星的個性特質）。所有畫面（地球、月球、太陽系、仰望）都有。預設關
@@ -3054,6 +3074,7 @@ async function start() {
   setLandmarks(loadToggle(LANDMARKS_KEY, 'landmarks'));
   setPlaceNames(loadToggle(PLACE_NAMES_KEY, 'names'));
   setMilkyWayOn(loadToggle(MILKY_WAY_KEY, 'milkyway'));
+  setHintOn(loadToggle(HINT_KEY, 'hint'));
   let constStart = params.get('constellations') === '1';
   try { constStart ||= localStorage.getItem(CONST_KEY) === '1'; } catch { /* optional */ }
   setConstOn(constStart);

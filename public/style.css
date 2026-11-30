@@ -110,6 +110,10 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 .bar h1 { font-size: 15px; margin: 0; font-weight: 700; line-height: 1.3; }
 .bar h1 .en { font-weight: 600; color: var(--accent); letter-spacing: .02em; }
 .bar:not(.collapsed) #clock { flex-basis: 100%; }
+/* 收起時只留 ⚙，滑鼠移上來（或鍵盤 focus）才顯示名稱、版本、時間 */
+.bar.collapsed:not(:hover) { padding: 6px; }
+.bar.collapsed:not(:hover) h1,
+.bar.collapsed:not(:hover) #clock { display: none; }
 #bar-tools { display: flex; flex-direction: column; gap: 12px; }
 .bar.collapsed #bar-tools { display: none; }
 .group { display: flex; flex-direction: column; gap: 6px; }
@@ -156,7 +160,7 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 #orbits-toggle[aria-pressed="true"], #borders-toggle[aria-pressed="true"], #landmarks-toggle[aria-pressed="true"], #names-toggle[aria-pressed="true"], #shade-toggle[aria-pressed="true"],
 #sats-toggle[aria-pressed="true"], #milkyway-toggle[aria-pressed="true"], #const-toggle[aria-pressed="true"],
 #meteors-toggle[aria-pressed="true"], #comets-toggle[aria-pressed="true"], #altaz-toggle[aria-pressed="true"], #storm-toggle[aria-pressed="true"], #geomag-toggle[aria-pressed="true"], #aurora-toggle[aria-pressed="true"],
-#grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"], #music-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
+#grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"], #music-toggle[aria-pressed="true"], #voice-toggle[aria-pressed="true"], #hint-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
 #clouds-info.stale, #weather-info.stale { color: var(--accent); }
 #clouds-info.forecast { color: #9fd3ff; }
 #weather-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--muted); font-size: 11px; }
@@ -177,8 +181,6 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 #sim-rate { min-width: 3.2em; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* 側欄展開時，左下角的高度、提示往右讓開 */
 body:has(.bar:not(.collapsed)) #hint, body:has(.bar:not(.collapsed)) #altitude { left: calc(12px + 248px + 12px); }
-body:has(.bar:not(.collapsed)) #hint { max-width: calc(100vw - 272px - 346px); }
-body.panel-closed:has(.bar:not(.collapsed)) #hint { max-width: calc(100vw - 272px - 40px); }
 @media (max-height: 760px) { .bar:not(.collapsed) { max-height: calc(100vh - 24px); overflow-y: auto; } }
 
 #panel {
@@ -191,7 +193,7 @@ body.panel-closed:has(.bar:not(.collapsed)) #hint { max-width: calc(100vw - 272p
   border-radius: 10px;
 }
 #replay-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
-body.replaying .sim, body.replaying #hint { display: none; }
+body.replaying .sim, body.replaying #hint, body.hint-off #hint { display: none; }
 body.replaying #altitude, body.replaying #credit { bottom: 80px; } /* 不要蓋到回放列 */
 body.replaying #replay-toggle { background: var(--accent); color: #17130a; font-weight: 600; }
 #replay-bar {
@@ -288,7 +290,14 @@ body.replaying #replay-toggle { background: var(--accent); color: #17130a; font-
 }
 #quota { margin: 8px 0 0; color: var(--muted); font-size: 12px; min-height: 1.45em; }
 
-#hint { position: fixed; left: 12px; bottom: 12px; margin: 0; color: var(--muted); font-size: 12px; max-width: calc(100vw - 350px); }
+/* 提示列：跑馬燈，一行由右往左捲動（字是原本 12px 的 2 倍） */
+#hint { position: fixed; left: 12px; bottom: 12px; margin: 0; color: var(--muted); font-size: 24px; line-height: 1.3;
+  right: calc(310px + 24px); overflow: hidden; /* 跑馬燈從右側清單的左邊進來；清單收起時從畫面最右邊 */ white-space: nowrap; text-shadow: 0 1px 3px #000; }
+body.panel-closed #hint { right: 0; }
+#hint .marquee { display: inline-block; padding-left: 100%; animation: hint-marquee var(--marquee-s, 40s) linear infinite; }
+#hint:hover .marquee { animation-play-state: paused; }
+@keyframes hint-marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { #hint .marquee { animation: none; padding-left: 0; } }
 #altitude { position: fixed; left: 12px; bottom: calc(16px + var(--hint-h, 18px)); margin: 0; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000; }
 #altitude:empty { display: none; }
 #credit { position: fixed; right: calc(310px + 24px + 12px); bottom: 32px; margin: 0; font-size: 11px; max-width: 420px; text-align: right; }
@@ -354,3 +363,23 @@ body:has(.bar:not(.collapsed)) #music-box { left: calc(12px + 248px + 12px); }
 /* 仰望其他星球時天空可能很亮（火星白天），提示列加陰影 */
 body.skyview #hint { color: #e8eef7; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
 #music-min { font-size: 15px; line-height: 1; }
+
+/* 音控：開著時齒輪右上角有紅點；聽到的話顯示在畫面上方 */
+#settings-toggle { position: relative; }
+body.voice-on #settings-toggle::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%;
+  background: #ff4d4f; box-shadow: 0 0 6px #ff4d4f; animation: voice-pulse 1.6s ease-in-out infinite; }
+@keyframes voice-pulse { 50% { opacity: .35; } }
+#voice-toast { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: min(720px, calc(100vw - 40px));
+  padding: 8px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); color: var(--text);
+  font-size: 16px; text-shadow: 0 1px 2px #000; pointer-events: none; }
+#voice-toast[hidden] { display: none; }
+#voice-toast.interim { color: var(--muted); }
+#voice-toast.ok { border-color: #4caf7a; }
+#voice-toast.err { border-color: var(--accent); }
+
+/* 文字關（音控）：除了 ⚙ 以外的文字全部藏起來。標籤層用 visibility，不改版面（app.js 會量標籤大小） */
+body.text-off :is(#labels, #const-labels, #sky-marks, #solar-labels, #lunar-labels, #sky-labels, #hint, #altitude, #credit, #notice,
+  #panel, #panel-toggle, #replay-bar, #sat-tip, #station-tip, #const-tip) { visibility: hidden !important; }
+body.text-off #music-box { opacity: 0; pointer-events: none; }
+body.text-off .bar { width: auto; padding: 6px; }
+body.text-off .bar :is(h1, #clock, #bar-tools) { display: none !important; }
