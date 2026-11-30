@@ -1,13 +1,15 @@
-// 太陽系示意模式：太陽在中心，八大行星加月亮，有自己的場景和鏡頭（和地球畫面共用 renderer、canvas）。
+// 太陽系示意模式：太陽在中心，八大行星、冥王星加月亮（高清貼圖、真實自轉軸），有自己的場景和鏡頭（和地球畫面共用 renderer、canvas）。
 // - 方向是真的：行星用 planets.js（JPL 軌道根數）算日心黃道位置，月亮用 sun-moon.js 的地心黃道經緯度。
 // - 距離是示意：畫的距離 = SCALE × √(真實 AU)，海王星（30 AU）和水星（0.39 AU）才放得進同一個畫面；
 //   開根號只改距離、不改方向，所以軌道形狀會稍微變形，但行星在哪個方向、誰追過誰都是對的。
 // - 大小是示意：行星放大很多倍，月亮離地球的距離也放大（真實比例下月亮貼在地球上看不出來）。
 // 場景座標：黃道 x（春分點）→ +X，黃道北極 → +Y，黃道 y → −Z（從 +Y 往下看，行星逆時針公轉）。
 import * as THREE from 'three';
+import { makeStarSky, ECLIPTIC_TILT } from './starfield.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PLANETS, planetPosition, planetOrbit } from './planets.js';
 import { moonEcliptic } from './sun-moon.js';
+import { BODIES, bodyTexture, orientBody, makeSaturnRing } from './bodies.js';
 
 const DEG = Math.PI / 180;
 const SCALE = 10;           // 1 AU 畫在 10 單位
@@ -29,6 +31,7 @@ const LOOK = {
   saturn: { r: 0.8, color: 0xe3cf98 },
   uranus: { r: 0.55, color: 0x9fd8e0 },
   neptune: { r: 0.53, color: 0x5577dd },
+  pluto: { r: 0.16, color: 0xd9c2a5 },
 };
 
 // 日心黃道（AU）→ 場景座標（距離開根號）
@@ -55,17 +58,6 @@ function glowTexture() {
   return t;
 }
 
-function starField() {
-  const n = 2500, pos = new Float32Array(n * 3), v = new THREE.Vector3();
-  for (let i = 0; i < n; i++) {
-    v.randomDirection().multiplyScalar(1500);
-    pos.set([v.x, v.y, v.z], i * 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  return new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.3, sizeAttenuation: false, transparent: true, opacity: 0.7 }));
-}
-
 export class SolarSystem {
   // earthMap：地球畫面用的日間貼圖 uniform（{ value: Texture }），載入後共用，不重複佔 GPU 記憶體
   constructor(canvas, earthMap) {
@@ -82,11 +74,16 @@ export class SolarSystem {
     this.controls.maxDistance = 260;
     this.controls.enabled = false;
 
-    this.scene.add(starField());
+    this.stars = makeStarSky('textures');
+    this.stars.rotation.x = ECLIPTIC_TILT; // 黃道座標
+    this.stars.scale.setScalar(1500);
+    this.scene.add(this.stars);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.12));
     this.scene.add(new THREE.PointLight(0xffffff, 2.6, 0, 0)); // 太陽在原點，不隨距離衰減
 
-    const sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 48, 24), new THREE.MeshBasicMaterial({ color: 0xffd76a }));
+    // 太陽：高清貼圖（Solar System Scope），稍微調暖調亮
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 64, 32), new THREE.MeshBasicMaterial({ map: bodyTexture('sun'), color: 0xffe2a0 }));
+    this.sunMesh = sun;
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     glow.scale.setScalar(SUN_R * 6);
     this.scene.add(sun, glow);
@@ -100,18 +97,14 @@ export class SolarSystem {
 
     this.planets = PLANETS.map((p) => {
       const look = LOOK[p.id];
-      const mat = new THREE.MeshLambertMaterial({ color: look.color });
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(look.r, 48, 24), mat);
+      // 高清貼圖（bodies.js）；地球之後在 update() 換成地球畫面的貼圖
+      const tex = bodyTexture(p.id);
+      const mat = new THREE.MeshLambertMaterial(tex ? { map: tex } : { color: look.color });
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(look.r, 64, 32), mat);
       const holder = new THREE.Group(); // 位置
       holder.add(mesh);
-      if (p.id === 'saturn') {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(look.r * 1.3, look.r * 2.2, 64),
-          new THREE.MeshBasicMaterial({ color: 0xcdb88a, side: THREE.DoubleSide, transparent: true, opacity: 0.6 }),
-        );
-        ring.rotation.x = -Math.PI / 2 + 26.7 * DEG; // 土星自轉軸傾斜約 27°
-        holder.add(ring);
-      }
+      // 土星環在土星的赤道面，跟著 mesh 一起轉（orientBody 擺真實的自轉軸方向）
+      if (p.id === 'saturn') mesh.add(makeSaturnRing(look.r));
       const orbit = new THREE.LineLoop(
         new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(ORBIT_POINTS * 3), 3)),
         new THREE.LineBasicMaterial({ color: p.id === 'earth' ? 0x6f9fe0 : 0x8a96a8, transparent: true, opacity: 0.4 }),
@@ -123,7 +116,7 @@ export class SolarSystem {
     });
     this.earth = this.planets.find((x) => x.p.id === 'earth');
 
-    this.moon = new THREE.Mesh(new THREE.SphereGeometry(MOON_R, 32, 16), new THREE.MeshLambertMaterial({ color: 0xc8c8c8 }));
+    this.moon = new THREE.Mesh(new THREE.SphereGeometry(MOON_R, 32, 16), new THREE.MeshLambertMaterial({ map: bodyTexture('moon') }));
     this.moonOrbit = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => {
         const a = (i / 96) * 2 * Math.PI;
@@ -185,6 +178,9 @@ export class SolarSystem {
     const em = this.earth.mesh.material;
     if (this.earthMap.value && em.map !== this.earthMap.value) { em.map = this.earthMap.value; em.needsUpdate = true; }
     this.orientEarth(ms);
+    // 其他行星（和太陽）：IAU 自轉軸方向和自轉角度
+    for (const it of this.planets) if (it.p.id !== 'earth' && BODIES[it.p.id]?.rot) orientBody(it.mesh, it.p.id, ms);
+    orientBody(this.sunMesh, 'sun', ms);
 
     const m = moonEcliptic(ms);
     eclDir(m.lon, m.lat, this._v);
@@ -193,12 +189,14 @@ export class SolarSystem {
     this.moon.position.copy(this.earth.holder.position).addScaledVector(this._v, MOON_DIST * k);
     for (const it of this.planets) it.orbit.visible = this.showOrbits;
     this.moonOrbit.visible = this.showOrbits;
+    orientBody(this.moon, 'moon', ms);
     this.moonOrbit.position.copy(this.earth.holder.position);
     this.moonOrbit.scale.setScalar(k);
     this.moonItem.scale = minScale(this.moonItem, MOON_MIN_PX);
     this.moon.scale.setScalar(this.moonItem.scale);
 
     this.controls.update();
+    this.stars.position.copy(this.camera.position); // 跟著鏡頭，星星不會有視差
     this.placeLabels();
   }
 

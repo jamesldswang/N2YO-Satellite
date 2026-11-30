@@ -19,7 +19,7 @@ const notes = lines.slice(start + 1, end).join('\n').trim();
 const body = {
   tag_name: `v${v}`,
   target_commitish: 'main',
-  name: `台灣上空衛星 v${v}`,
+  name: `奔向口拉卜 Hie to Kolob. v${v}`,
   body: [
     '## 下載',
     '',

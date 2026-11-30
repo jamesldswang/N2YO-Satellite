@@ -1,5 +1,6 @@
 // 溫度／風圖層：氣象署約 360 個測站的即時觀測（/api/weather）。
-// 每站一個依溫度上色的點，加一支白色箭頭表示風往哪裡吹、長度表示風速。
+// 每站一個依溫度上色的點，加一支實心箭頭表示風往哪裡吹：依風速分小（綠）、中（藍）、大（黃）三級，
+// 越大越粗越長；顏色從箭尾往箭頭漸亮，還有一道光沿著箭頭方向流動。
 // 點和箭頭都固定畫面像素大小（每幀依鏡頭到台灣的距離換算），拉遠時不會糊成一團就淡出。
 import * as THREE from 'three';
 
@@ -11,6 +12,15 @@ const ARROW_PX_PER_MS = 4;     // 每 1 m/s 多少像素（拉近時；拉遠時
 const FULL_SIZE_KM_PER_PX = 1.5;
 const ARROW_MAX_MS = 20;       // 超過的畫一樣長
 const SHOW_KM_PER_PX = [3, 6]; // 每像素幾公里：3 以下完整顯示，6 以上不顯示
+// 風速分級（m/s）：蒲福風級 0–2 小、3–4 中、5 級以上大
+export const WIND_CLASSES = [
+  { max: 3.4, name: '小', color: '#4ade80', width: 1 },
+  { max: 8, name: '中', color: '#4da3ff', width: 1.6 },
+  { max: Infinity, name: '大', color: '#ffd23f', width: 2.3 },
+];
+export function windClass(ms) { return WIND_CLASSES.find((c) => ms < c.max); }
+const ARROW_WIDTH_PX = 2.2;    // 小風箭桿寬（像素），中、大依 width 倍數
+const VERTS_PER_ARROW = 9;     // 箭桿 2 個三角形 + 箭頭 1 個
 export const TEMP_MIN = 0, TEMP_MAX = 35;
 
 // 溫度顏色：0°C 藍 → 青 → 綠 → 黃 → 35°C 紅
@@ -50,9 +60,7 @@ export class WeatherLayer {
       transparent: true, depthTest: false, depthWrite: false,
       map: makeDotTexture(), alphaTest: 0.05,
     });
-    this.arrowMat = new THREE.LineBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false,
-    });
+    this.arrowMat = makeArrowMaterial();
     this.points = null;
     this.arrows = null;
     this.center = geoToVec(23.7, 121, 0);
@@ -191,12 +199,27 @@ export class WeatherLayer {
     this.points.renderOrder = 31;
     this.points.frustumCulled = false;
 
-    // 箭頭：每站 3 段（桿子＋兩邊箭頭）= 6 個頂點，長度每幀依縮放改
+    // 箭頭：每站 9 個頂點（三角形），位置每幀依縮放改；顏色和沿箭頭的位置 along（0 箭尾 → 1 箭尖）固定
     const windy = this.stations.filter((s) => s.wspd !== null && s.wdir !== null && s.wspd > 0);
     this.windStations = windy;
+    const n = windy.length * VERTS_PER_ARROW;
+    const colors = new Float32Array(n * 3), along = new Float32Array(n);
+    // 箭桿 h0 h1 t0 / h1 t1 t0（h = 箭尾、t = 箭桿末端），箭頭 L R tip
+    const ALONG = [0, 0, 0.72, 0, 0.72, 0.72, 0.72, 0.72, 1];
+    windy.forEach((s, k) => {
+      c.set(windClass(s.wspd).color);
+      c.convertSRGBToLinear();
+      for (let j = 0; j < VERTS_PER_ARROW; j++) {
+        const i = k * VERTS_PER_ARROW + j;
+        colors.set([c.r, c.g, c.b], i * 3);
+        along[i] = ALONG[j];
+      }
+    });
     const ag = new THREE.BufferGeometry();
-    ag.setAttribute('position', new THREE.BufferAttribute(new Float32Array(windy.length * 18), 3));
-    this.arrows = new THREE.LineSegments(ag, this.arrowMat);
+    ag.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    ag.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    ag.setAttribute('along', new THREE.BufferAttribute(along, 1));
+    this.arrows = new THREE.Mesh(ag, this.arrowMat);
     this.arrows.renderOrder = 30;
     this.arrows.frustumCulled = false;
     this.arrowScale = 0;
@@ -214,25 +237,30 @@ export class WeatherLayer {
     this.group.visible = fade > 0.01;
     if (!this.group.visible) return;
     this.pointMat.opacity = fade * this.opacity;
-    this.arrowMat.opacity = 0.85 * fade * this.opacity;
+    this.arrowMat.uniforms.opacity.value = 0.95 * fade * this.opacity;
+    this.arrowMat.uniforms.time.value = performance.now() / 1000;
     // 拉遠時測站擠在一起，點和箭頭跟著縮小
     const k = THREE.MathUtils.clamp(FULL_SIZE_KM_PER_PX / kmPerPx, 0.45, 1);
     this.pointMat.size = POINT_PX * k;
     const scale = kmPerPx * ARROW_PX_PER_MS * k; // 每 m/s 幾公里
     if (Math.abs(scale - this.arrowScale) > this.arrowScale * 0.03) {
-      this.layoutArrows(scale, (kmPerPx * this.pointMat.size) / 2);
+      this.layoutArrows(scale, (kmPerPx * this.pointMat.size) / 2, kmPerPx * ARROW_WIDTH_PX * Math.max(k, 0.7));
     }
   }
 
-  // 箭頭從點的邊緣開始（baseKm = 點的半徑），微風也看得到
-  layoutArrows(kmPerMs, baseKm) {
+  // 箭頭從點的邊緣開始（baseKm = 點的半徑），微風也看得到；widthKm = 小風箭桿寬
+  layoutArrows(kmPerMs, baseKm, widthKm) {
     this.arrowScale = kmPerMs;
     const arr = this.arrows.geometry.attributes.position;
     const p = new THREE.Vector3(), e = new THREE.Vector3(), n = new THREE.Vector3(), up = new THREE.Vector3();
-    const tip = new THREE.Vector3(), dir = new THREE.Vector3(), side = new THREE.Vector3(), h = new THREE.Vector3();
+    const dir = new THREE.Vector3(), side = new THREE.Vector3(), v = new THREE.Vector3();
     const Y = new THREE.Vector3(0, 1, 0);
     let i = 0;
-    const put = (vec) => { arr.setXYZ(i++, vec.x, vec.y, vec.z); };
+    // 從測站點 p 沿 dir 走 a、往 side 走 b（都是公里）
+    const put = (a, b) => {
+      v.copy(p).addScaledVector(dir, a / EARTH_KM).addScaledVector(side, b / EARTH_KM);
+      arr.setXYZ(i++, v.x, v.y, v.z);
+    };
     for (const s of this.windStations) {
       geoToVec(s.lat, s.lon, ALT_KM, p);
       up.copy(p).normalize();
@@ -241,20 +269,52 @@ export class WeatherLayer {
       // 氣象的風向是「從哪裡吹來」，箭頭畫往下風處
       const to = THREE.MathUtils.degToRad(s.wdir + 180);
       dir.copy(n).multiplyScalar(Math.cos(to)).addScaledVector(e, Math.sin(to));
-      const len = (Math.min(s.wspd, ARROW_MAX_MS) * kmPerMs) / EARTH_KM;
-      const base = baseKm / EARTH_KM;
-      const head = Math.min(len * 0.6, (kmPerMs * 2.5) / EARTH_KM);
-      tip.copy(p).addScaledVector(dir, base + len);
       side.crossVectors(up, dir);
-      h.copy(p).addScaledVector(dir, base);
-      put(h); put(tip);
-      h.copy(tip).addScaledVector(dir, -head).addScaledVector(side, head * 0.6);
-      put(tip); put(h);
-      h.copy(tip).addScaledVector(dir, -head).addScaledVector(side, -head * 0.6);
-      put(tip); put(h);
+      const cls = windClass(s.wspd);
+      const w = (widthKm * cls.width) / 2;               // 箭桿半寬
+      const len = Math.min(s.wspd, ARROW_MAX_MS) * kmPerMs * (0.8 + cls.width * 0.2);
+      const head = Math.min(len * 0.55, Math.max(w * 4, kmPerMs * 2.5));
+      const a0 = baseKm, a1 = baseKm + len - head, a2 = baseKm + len;
+      const hw = Math.max(w * 2.4, head * 0.55);         // 箭頭半寬
+      put(a0, -w); put(a0, w); put(a1, -w);
+      put(a0, w); put(a1, w); put(a1, -w);
+      put(a1, -hw); put(a1, hw); put(a2, 0);
     }
     arr.needsUpdate = true;
   }
+}
+
+// 箭頭材質：顏色從箭尾（暗、半透明）往箭尖漸亮偏白，另有一道亮光沿箭頭方向流動
+function makeArrowMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { opacity: { value: 1 }, time: { value: 0 } },
+    vertexShader: /* glsl */`
+      attribute vec3 color;
+      attribute float along;
+      varying vec3 vColor;
+      varying float vAlong;
+      void main() {
+        vColor = color;
+        vAlong = along;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float opacity;
+      uniform float time;
+      varying vec3 vColor;
+      varying float vAlong;
+      void main() {
+        float t = vAlong;
+        vec3 col = mix(vColor * 0.45, mix(vColor, vec3(1.0), 0.3), t);
+        float f = fract(t - time * 0.9);                       // 往箭尖方向流動
+        float glow = smoothstep(0.0, 0.12, f) * (1.0 - smoothstep(0.12, 0.32, f));
+        col += vColor * glow * 0.9 + glow * 0.25;
+        float a = (0.35 + 0.65 * t) * opacity;
+        gl_FragColor = vec4(col, a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+  });
 }
 
 // 台灣日期（UTC+8），和 collector.js 的檔名一樣

@@ -34,12 +34,19 @@ button:hover { background: rgba(255, 255, 255, .13); }
 
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-#labels, #solar-labels, #lunar-labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#labels, #solar-labels, #lunar-labels, #sky-labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 body.solar #labels, body.solar #altitude, body.lunar #labels, body.lunar #altitude { display: none; }
 .label.lunar-label { margin: -9px 0 0 0; pointer-events: none; cursor: default; color: #c9d3e0; text-shadow: 0 0 3px #000, 0 0 6px #000; }
 .label.lunar-label.sun { color: #ffd76a; }
 .label.lunar-label.earth { color: #8fc0ff; font-weight: 600; }
 .label.lunar-label.selected { color: #17130a !important; text-shadow: none; }
+body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
+.label.sky-label { margin: -9px 0 0 0; pointer-events: none; cursor: default; color: #c9d3e0; background: rgba(5, 8, 15, .4); }
+.label.sky-label.sun { color: #ffd76a; }
+.label.sky-label.clickable { pointer-events: auto; cursor: pointer; }
+.label.sky-label.clickable:hover { background: rgba(255, 209, 102, .25); }
+.label.sky-label.earth { color: #8fc0ff; font-weight: 600; }
+.label.sky-label.compass { background: none; color: var(--accent); font-size: 17px; font-weight: 600; margin: -13px 0 0 -8px; }
 .label.solar-label { margin: -9px 0 0 0; pointer-events: none; cursor: default; color: #c9d3e0; }
 .label.solar-label.sun { color: #ffd76a; }
 .label.solar-label.earth { color: #8fc0ff; font-weight: 600; }
@@ -64,22 +71,39 @@ body.solar #labels, body.solar #altitude, body.lunar #labels, body.lunar #altitu
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'%3E%3Cpath d='M12 1C6 1 1 5.9 1 12c0 8.2 11 19 11 19s11-10.8 11-19C23 5.9 18 1 12 1z' fill='%23ff4d6d' stroke='%23fff' stroke-width='1.5'/%3E%3Ccircle cx='12' cy='12' r='4.2' fill='%23fff'/%3E%3C/svg%3E") center / contain no-repeat;
   filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
 
+/* 左側設定側欄：收起時只有標題列（⚙、名稱、時間）；展開時分組直式排列。
+   圖層、太陽月亮的數據平常不佔位置，滑鼠移到那一列（或鍵盤 focus）才在右邊浮出（.pop） */
 .bar {
-  position: fixed; top: 12px; left: 12px;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-  max-width: calc(100vw - 24px - 310px - 12px); /* 不要鑽到右邊面板底下，空間不夠就換行 */
-  padding: 8px 12px;
+  position: fixed; top: 12px; left: 12px; z-index: 6;
+  display: flex; flex-direction: column; gap: 10px;
+  width: 248px;
+  padding: 10px 12px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.bar h1 { font-size: 16px; margin: 0; font-weight: 700; }
-#bar-tools { display: contents; } /* 展開時按鈕照原本一樣排在工具列裡 */
+.bar.collapsed { width: auto; max-width: calc(100vw - 24px - 310px - 12px); }
+.bar-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.bar h1 { font-size: 15px; margin: 0; font-weight: 700; line-height: 1.3; }
+.bar h1 .en { font-weight: 600; color: var(--accent); letter-spacing: .02em; }
+.bar:not(.collapsed) #clock { flex-basis: 100%; }
+#bar-tools { display: flex; flex-direction: column; gap: 12px; }
 .bar.collapsed #bar-tools { display: none; }
-#settings-toggle { padding: 3px 8px; font-size: 13px; }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.group h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted); text-transform: uppercase;
+  display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 8px; }
+.group h2 small { font-weight: 400; letter-spacing: 0; opacity: .7; }
+.group .segmented button { flex: 1; padding-left: 4px; padding-right: 4px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 13px; }
+.btn:hover { background: rgba(255, 255, 255, .13); }
+.row-field { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.row-field select { flex: 1; color: var(--text); }
+#settings-toggle { padding: 2px 8px; font-size: 16px; line-height: 1.3; }
 #settings-toggle[aria-expanded="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
-#version { font-size: 12px; font-weight: 400; color: var(--muted); }
-#clock { color: var(--muted); font-variant-numeric: tabular-nums; }
+#version { font-size: 11px; font-weight: 400; color: var(--muted); }
+#clock { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
 .segmented { display: flex; }
 .segmented button { border-radius: 0; }
 .segmented button:first-child { border-radius: 6px 0 0 6px; }
@@ -87,23 +111,50 @@ body.solar #labels, body.solar #altitude, body.lunar #labels, body.lunar #altitu
 .segmented button + button:not(:last-child) { border-left: 0; }
 .segmented button.active { background: var(--accent); color: #17130a; font-weight: 600; }
 #clock.sim { color: var(--accent); }
-.starlink { display: flex; align-items: center; gap: 8px; }
+.starlink { position: relative; display: flex; align-items: center; gap: 8px; }
+.starlink > button { flex: 1; text-align: left; }
+/* 有資料可看的列，右邊出現小箭頭提示 */
+.starlink:has(> .pop:not([hidden]):not(:empty))::after,
+.starlink:has(#weather-info:not([hidden]))::after { content: '›'; color: var(--muted); font-size: 16px; line-height: 1; }
+.pop {
+  display: none; position: absolute; z-index: 30; left: calc(100% + 24px); top: 50%; transform: translateY(-50%);
+  width: max-content; max-width: 380px; padding: 7px 11px;
+  background: rgba(15, 20, 32, .97); border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .45); pointer-events: none;
+}
+.pop::before { content: ''; position: absolute; left: -6px; top: 50%; width: 10px; height: 10px; transform: translateY(-50%) rotate(45deg);
+  background: inherit; border-left: 1px solid rgba(255, 255, 255, .14); border-bottom: 1px solid rgba(255, 255, 255, .14); }
+.starlink:hover > .pop:not(:empty), .starlink:focus-within > .pop:not(:empty) { display: block; }
+.pop-weather:has(#weather-info[hidden]) { display: none !important; }
+.pop-weather { display: none; }
+.starlink:hover > .pop-weather, .starlink:focus-within > .pop-weather { display: flex; flex-direction: column; gap: 6px; }
 #starlink-toggle[aria-pressed="true"] { background: #d9f1ff; color: #0b1622; font-weight: 600; }
 #clouds-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
 #orbits-toggle[aria-pressed="true"], #borders-toggle[aria-pressed="true"], #landmarks-toggle[aria-pressed="true"], #names-toggle[aria-pressed="true"], #shade-toggle[aria-pressed="true"],
-#grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
+#grid-toggle[aria-pressed="true"], #spin-toggle[aria-pressed="true"], #weather-toggle[aria-pressed="true"], #music-toggle[aria-pressed="true"] { background: #eef2f6; color: #0b1622; font-weight: 600; }
 #clouds-info.stale, #weather-info.stale { color: var(--accent); }
 #clouds-info.forecast { color: #9fd3ff; }
-#weather-legend { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
+#weather-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--muted); font-size: 11px; }
 #weather-legend[hidden] { display: none; }
 #weather-legend i { width: 64px; height: 8px; border-radius: 4px;
   background: linear-gradient(90deg, hsl(238 90% 55%), hsl(180 90% 55%), hsl(120 90% 55%), hsl(60 90% 55%), hsl(0 90% 55%)); }
-#bar-tools .body-name { color: var(--text); font-size: 13px; padding: 0 2px; }
-#starlink-info, #clouds-info, #weather-info, #sun-info, #moon-info { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#weather-legend .wind { font-weight: 600; padding-left: 16px; position: relative; }
+#weather-legend .wind::before { content: ''; position: absolute; left: 0; top: 50%; width: 12px; height: 4px; transform: translateY(-50%); border-radius: 2px; }
+#weather-legend .wind.s { color: #4ade80; } #weather-legend .wind.s::before { background: linear-gradient(90deg, rgba(74, 222, 128, .2), #4ade80); }
+#weather-legend .wind.m { color: #4da3ff; } #weather-legend .wind.m::before { background: linear-gradient(90deg, rgba(77, 163, 255, .2), #4da3ff); height: 6px; }
+#weather-legend .wind.l { color: #ffd23f; } #weather-legend .wind.l::before { background: linear-gradient(90deg, rgba(255, 210, 63, .2), #ffd23f); height: 8px; }
+#bar-tools .body-name { flex: 1; color: var(--text); font-size: 13px; padding: 4px 2px; cursor: default; }
+#starlink-info, #clouds-info, #weather-info, #sun-info, #moon-info { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
 .sim { display: flex; align-items: center; gap: 8px; }
+#sim-toggle { white-space: nowrap; }
 #sim-toggle[aria-pressed="true"] { background: var(--accent); color: #17130a; font-weight: 600; }
-#sim-speed { width: 140px; accent-color: var(--accent); }
+#sim-speed { flex: 1; min-width: 0; accent-color: var(--accent); }
 #sim-rate { min-width: 3.2em; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 側欄展開時，左下角的高度、提示往右讓開 */
+body:has(.bar:not(.collapsed)) #hint, body:has(.bar:not(.collapsed)) #altitude { left: calc(12px + 248px + 12px); }
+body:has(.bar:not(.collapsed)) #hint { max-width: calc(100vw - 272px - 346px); }
+body.panel-closed:has(.bar:not(.collapsed)) #hint { max-width: calc(100vw - 272px - 40px); }
+@media (max-height: 760px) { .bar:not(.collapsed) { max-height: calc(100vh - 24px); overflow-y: auto; } }
 
 #panel {
   position: fixed; top: 12px; right: 12px; bottom: 12px;
@@ -247,6 +298,23 @@ body.panel-closed .bar { max-width: calc(100vw - 24px - 22px); }
 body.panel-closed #replay-bar { right: calc(22px + 12px); }
 body.panel-closed #credit { right: calc(22px + 12px); }
 
+/* 背景音樂：YouTube 播放器（規定要看得到，所以是左下角的小視窗） */
+/* 貼在畫面最下面；預設收起（.min）只剩標題列，影片縮成 1 像素但照樣播放，按 ▴ 展開 */
+#music-box { position: fixed; left: 12px; bottom: 0; z-index: 7; width: 300px; padding: 5px 6px 6px; background: var(--panel);
+  border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; }
+#music-box.min { padding-bottom: 1px; }
+#music-box.min #music-frame { height: 1px; overflow: hidden; opacity: 0; }
+/* 音樂開著時，左下角的高度、提示往上讓開 */
+body:has(#music-box:not([hidden])) #hint { bottom: 40px; }
+body:has(#music-box:not([hidden])) #altitude { bottom: 60px; }
+body:has(.bar:not(.collapsed)) #music-box { left: calc(12px + 248px + 12px); }
+.music-head { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); padding: 0 2px 4px; }
+.music-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#music-close, #music-min { padding: 0 6px; font-size: 12px; background: none; border: 0; color: var(--muted); }
+.music-head span { flex: 1; }
+#music-frame iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 6px; }
+.pop-weather #weather-info { display: block; }
+
 @media (max-width: 720px) {
   #panel-toggle { top: auto; right: 24px; bottom: calc(36vh + 12px - 1px); width: 40px; height: 22px;
     border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0; }
@@ -257,3 +325,6 @@ body.panel-closed #credit { right: calc(22px + 12px); }
   #replay-bar { right: 12px; bottom: calc(36vh + 24px); }
   #hint { display: none; }
 }
+/* 仰望其他星球時天空可能很亮（火星白天），提示列加陰影 */
+body.skyview #hint { color: #e8eef7; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
+#music-min { font-size: 15px; line-height: 1; }

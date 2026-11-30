@@ -6,6 +6,7 @@
 // - 軌道線：用現在的位置速度算克卜勒橢圓（只考慮月球重力，畫一圈的形狀；實際軌道會被地球、太陽慢慢拉歪）。
 // 場景座標：1 = 月球半徑（1737.4 km）；黃道 x → +X、黃道北極 → +Y、黃道 y → −Z（同 solar-system.js）。
 import * as THREE from 'three';
+import { makeStarSky, ECLIPTIC_TILT } from './starfield.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { moonAxes, stateAt, keplerOrbit, MOON_KM } from './lunar-math.js';
 
@@ -71,14 +72,6 @@ function glowTexture() {
   return t;
 }
 
-function starField() {
-  const n = 2500, pos = new Float32Array(n * 3), v = new THREE.Vector3();
-  for (let i = 0; i < n; i++) { v.randomDirection(); pos.set([v.x, v.y, v.z], i * 3); }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  return new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.3, sizeAttenuation: false, transparent: true, opacity: 0.7, depthWrite: false }));
-}
-
 export class LunarView {
   // earthMap：地球畫面的日間貼圖 uniform（共用）；texBase：月球貼圖所在的資料夾
   constructor(canvas, earthMap, texBase) {
@@ -103,7 +96,8 @@ export class LunarView {
     canvas.addEventListener('dblclick', () => { if (this.on) this.recenter(); });
     this.placed = false;                // 第一次有地球位置時把鏡頭擺好
 
-    this.stars = starField();
+    this.stars = makeStarSky('textures');
+    this.stars.rotation.x = ECLIPTIC_TILT; // 黃道座標
     this.scene.add(this.stars);
     this.ambient = new THREE.AmbientLight(0xffffff, 0.12); // 暗面留一點（地照）
     this.scene.add(this.ambient);

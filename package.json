@@ -1,7 +1,7 @@
 {
   "name": "satellite-tracker",
-  "version": "1.18.0",
-  "description": "台灣上空衛星：Three.js 地球與 N2YO 即時衛星位置",
+  "version": "1.19.0",
+  "description": "奔向口拉卜 Hie to Kolob.：Three.js 地球與 N2YO 即時衛星位置",
   "private": true,
   "engines": {
     "node": ">=20.12"

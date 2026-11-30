@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>太空 ESG 儀表板</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #05070d;
+      --surface-1: #0f1522;
+      --surface-2: #151d2e;
+      --line: rgba(160, 185, 220, .16);
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --accent: #ffd166;
+      --seq: #338ced;        /* 單色（大小）：藍 */
+      --seq-hover: #84b9f3;
+      --tag-e: #0aac23;      /* E / S / G 標籤：分類色的綠、藍、紫（只當標籤底色，文字仍是文字色） */
+      --tag-s: #338ced;
+      --tag-g: #9887ef;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text-primary);
+      font: 14px/1.55 "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; }
+    main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+    header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 18px; }
+    h1 { margin: 0; font-size: 22px; }
+    h1 small { font-size: 14px; color: var(--accent); font-weight: 600; margin-left: 6px; }
+    .lede { margin: 4px 0 0; color: var(--text-secondary); max-width: 760px; }
+    nav a { color: var(--text-secondary); text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+    nav a:hover { color: var(--text-primary); }
+    h2 { font-size: 17px; margin: 28px 0 10px; display: flex; align-items: baseline; gap: 10px; }
+    h2 .sub { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+    .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+    .card.wide { grid-column: 1 / -1; }
+    .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text-secondary); display: flex; gap: 6px; align-items: center; }
+    .tag { display: inline-block; min-width: 18px; text-align: center; border-radius: 4px; font-size: 11px; font-weight: 700; color: #fff; padding: 0 4px; }
+    .tag.e { background: var(--tag-e); } .tag.s { background: var(--tag-s); } .tag.g { background: var(--tag-g); }
+    .big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .big .unit { font-size: 14px; font-weight: 500; color: var(--text-secondary); margin-left: 4px; }
+    .note { color: var(--text-secondary); font-size: 12px; margin: 6px 0 0; }
+    .src { color: var(--text-secondary); font-size: 11px; margin-top: 8px; }
+    .src a { color: inherit; }
+    .live { color: var(--accent); font-size: 11px; font-weight: 600; margin-left: auto; white-space: nowrap; }
+    /* 長條圖 */
+    .chart { position: relative; }
+    .bars { display: flex; align-items: flex-end; gap: 2px; height: 180px; border-bottom: 1px solid var(--line); padding-top: 8px; }
+    .bar { flex: 1; background: var(--seq); border-radius: 4px 4px 0 0; min-height: 1px; cursor: default; }
+    .bar:hover { background: var(--seq-hover); }
+    .axis { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .hbars { display: grid; grid-template-columns: 92px 1fr 72px; gap: 6px 10px; align-items: center; }
+    .hbars .lab { color: var(--text-primary); font-size: 13px; }
+    .hbars .track { height: 14px; position: relative; }
+    .hbars .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--seq); border-radius: 0 4px 4px 0; }
+    .hbars .row:hover .fill, .hbars .fill:hover { background: var(--seq-hover); }
+    .hbars .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: 12px; }
+    .tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px;
+      padding: 6px 9px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.5); font-variant-numeric: tabular-nums; }
+    .tip[hidden] { display: none; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
+    details { margin-top: 8px; color: var(--text-secondary); font-size: 12px; }
+    details table { margin-top: 6px; }
+    ul.facts { margin: 6px 0 0; padding-left: 18px; color: var(--text-primary); }
+    ul.facts li { margin: 3px 0; }
+    footer { margin-top: 32px; color: var(--text-secondary); font-size: 12px; }
+  </style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div>
+      <h1>太空 ESG 儀表板 <small>奔向口拉卜 Hie to Kolob.</small></h1>
+      <p class="lede">用環境（E）、社會（S）、治理（G）三個角度看衛星、太空站、地球、月球和太陽系。標「即時」的數字由本機伺服器的資料當場計算，其他是公開報告的數字（註明來源和年份，請以來源的最新版本為準）。</p>
+    </div>
+    <nav><a href="./">← 回到 3D 畫面</a></nav>
+  </header>
+
+  <h2>人造衛星 <span class="sub">軌道越來越擠：太空垃圾是最大的環境議題</span></h2>
+  <div class="grid">
+    <div class="card"><h3><span class="tag e">E</span>星鏈衛星數 <span class="live" id="sl-live">即時</span></h3>
+      <div class="big" id="sl-count">—</div>
+      <p class="note" id="sl-note">讀取 CelesTrak 星鏈軌道資料中…</p></div>
+    <div class="card"><h3><span class="tag e">E</span>即將再入大氣（平均高度 &lt; 350 km）<span class="live">即時</span></h3>
+      <div class="big" id="sl-low">—</div>
+      <p class="note">星鏈除役時降低軌道、在大氣中燒毀，避免變成長期太空垃圾</p></div>
+    <div class="card"><h3><span class="tag e">E</span>追蹤中的太空物體</h3>
+      <div class="big">約 40,000<span class="unit">個</span></div>
+      <p class="note">其中約 11,000 顆是運作中的衛星，其餘是失效衛星、火箭殘骸和碎片</p>
+      <p class="src">來源：ESA Space Environment Report 2025</p></div>
+    <div class="card"><h3><span class="tag e">E</span>無法追蹤的碎片估計</h3>
+      <div class="big">120 萬<span class="unit">個 1–10 cm</span></div>
+      <p class="note">另有約 1.4 億個 1 mm–1 cm 的碎片；在軌道速度下一公分的碎片就能打穿衛星</p>
+      <p class="src">來源：ESA Space Environment Report 2025（統計模型）</p></div>
+    <div class="card wide"><h3><span class="tag e">E</span>星鏈衛星的軌道高度分布 <span class="live">即時</span></h3>
+      <div class="chart">
+        <div class="bars" id="sl-hist" role="img" aria-label="星鏈衛星平均軌道高度的分布"></div>
+        <div class="axis" id="sl-axis"></div>
+      </div>
+      <p class="note">每條 = 10 km 高度區間內的衛星數（平均高度，用 TLE 的平均運動算半長軸）。最高的幾條是主要工作軌道（2025 年起星鏈把許多衛星從約 550 km 降到約 480 km，降低碰撞和變成太空垃圾的風險），更低的是剛發射爬升中或正在除役降軌。</p>
+      <details><summary>表格</summary><table id="sl-table"><thead><tr><th>高度（km）</th><th>衛星數</th></tr></thead><tbody></tbody></table></details>
+    </div>
+    <div class="card"><h3><span class="tag s">S</span>社會用途</h3>
+      <ul class="facts"><li>衛星網路：偏鄉、海上、災區通訊</li><li>氣象衛星：颱風路徑、豪雨預警（本站的雲圖就是向日葵 9 號）</li><li>導航（GPS、北斗、伽利略）、地球觀測、救災</li></ul></div>
+    <div class="card"><h3><span class="tag g">G</span>治理</h3>
+      <ul class="facts"><li>《外太空條約》（1967）：太空不得被國家據為己有</li><li>IADC 指引：低軌衛星任務結束後 25 年內離軌；美國 FCC 2022 年起要求 5 年內</li><li>ITU 協調頻率與軌道位置</li></ul></div>
+  </div>
+
+  <h2>國際太空站 ISS <span class="sub">在軌道上生活的人類社會</span></h2>
+  <div class="grid">
+    <div class="card"><h3><span class="tag s">S</span>連續有人駐留</h3>
+      <div class="big" id="iss-days">—<span class="unit">天</span></div>
+      <p class="note">自 2000 年 11 月 2 日第一批太空人進駐起算 <span class="live">即時</span></p></div>
+    <div class="card"><h3><span class="tag s">S</span>到訪人數</h3>
+      <div class="big">280+<span class="unit">人，23 國</span></div>
+      <p class="src">來源：NASA（2024）</p></div>
+    <div class="card"><h3><span class="tag e">E</span>水回收率</h3>
+      <div class="big">98<span class="unit">%</span></div>
+      <p class="note">尿液、汗水、呼吸的水氣回收成飲用水，是封閉生命維持系統的里程碑</p>
+      <p class="src">來源：NASA ECLSS（2023）</p></div>
+    <div class="card"><h3><span class="tag g">G</span>治理與退役</h3>
+      <ul class="facts"><li>美、俄、歐、日、加五方政府間協定（1998）</li><li>預計 2030 年左右以專用離軌載具受控墜入南太平洋無人海域</li></ul></div>
+  </div>
+
+  <h2>地球 <span class="sub">從太空看得最清楚的環境變化</span></h2>
+  <div class="grid">
+    <div class="card"><h3><span class="tag e">E</span>大氣二氧化碳</h3>
+      <div class="big">424.6<span class="unit">ppm</span></div>
+      <p class="note">2024 年夏威夷茂納羅亞年平均；工業革命前約 280 ppm</p>
+      <p class="src">來源：NOAA Global Monitoring Laboratory</p></div>
+    <div class="card"><h3><span class="tag e">E</span>全球平均氣溫距平</h3>
+      <div class="big">+1.55<span class="unit">°C</span></div>
+      <p class="note">2024 年，相對 1850–1900 年；有紀錄以來最熱的一年</p>
+      <p class="src">來源：WMO State of the Global Climate 2024</p></div>
+    <div class="card"><h3><span class="tag s">S</span>地球觀測</h3>
+      <ul class="facts"><li>本站的雲圖、溫度／風是氣象署開放資料</li><li>Sentinel-2、Landsat 免費影像支援農業、防災、森林監測</li></ul></div>
+    <div class="card"><h3><span class="tag g">G</span>治理</h3>
+      <ul class="facts"><li>《巴黎協定》（2015）：控制升溫在 2 °C 內、力求 1.5 °C</li><li>195 個締約方</li></ul></div>
+  </div>
+
+  <h2>月球 <span class="sub">下一個有人類活動的地方</span></h2>
+  <div class="grid">
+    <div class="card"><h3><span class="tag e">E</span>留在月面的人造物</h3>
+      <div class="big">約 200<span class="unit">公噸</span></div>
+      <p class="note">登陸器、探測車、撞擊器殘骸，還有阿波羅留下的 96 袋排泄物</p>
+      <p class="src">來源：NASA 與學界估計</p></div>
+    <div class="card"><h3><span class="tag s">S</span>踏上月球的人</h3>
+      <div class="big">12<span class="unit">人</span></div>
+      <p class="note">阿波羅 11–17 號（1969–1972）；阿提米絲計畫準備再次載人登月</p></div>
+    <div class="card"><h3><span class="tag g">G</span>治理</h3>
+      <ul class="facts"><li>《月球協定》（1979）：月球資源是人類共同遺產（締約國不多）</li><li>《阿提米絲協定》（2020）：太空資源利用、保護歷史遺址（如靜海基地），已有 50 多國簽署</li></ul></div>
+  </div>
+
+  <h2>太陽系 <span class="sub">行星保護：不要把地球的微生物帶出去，也不要把外星的帶回來</span></h2>
+  <div class="grid">
+    <div class="card wide"><h3><span class="tag e">E</span>現在各行星離太陽多遠 <span class="live">即時</span></h3>
+      <div class="hbars" id="pl-bars"></div>
+      <p class="note">用 JPL 軌道根數（和 3D 畫面的太陽系同一套計算）算出的日心距離，單位 AU（1 AU ≈ 1.5 億 km）。</p>
+      <details><summary>表格</summary><table id="pl-table"><thead><tr><th>天體</th><th>距太陽（AU）</th><th>光從太陽過去</th><th>公轉週期（年）</th></tr></thead><tbody></tbody></table></details>
+    </div>
+    <div class="card"><h3><span class="tag g">G</span>行星保護</h3>
+      <ul class="facts"><li>COSPAR 行星保護政策：依目的地分 I–V 類，火星、歐羅巴等可能有生命的地方要嚴格滅菌</li><li>卡西尼號 2017 年刻意墜入土星，避免污染可能有生命的土衛二、土衛六</li></ul></div>
+    <div class="card"><h3><span class="tag s">S</span>科學與教育</h3>
+      <ul class="facts"><li>NASA、ESA、JAXA 的行星資料公開，本站的行星貼圖也以這些資料製作</li><li>冥王星地圖來自新視野號（2015 年飛掠）</li></ul></div>
+  </div>
+
+  <footer>資料：CelesTrak（星鏈 TLE，經本機伺服器快取）、JPL Approximate Positions of the Planets、ESA、NASA、NOAA、WMO。數字為公開資料的整理，非即時者請以原始來源的最新版本為準。</footer>
+</main>
+<div class="tip" id="tip" hidden></div>
+<script type="module">
+  import { PLANETS, planetPosition, periodDays } from './planets.js';
+
+  const $ = (id) => document.getElementById(id);
+  const tip = $('tip');
+  const showTip = (e, html) => {
+    tip.innerHTML = html;
+    tip.hidden = false;
+    tip.style.left = `${Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${e.clientY - tip.offsetHeight - 10}px`;
+  };
+  const hideTip = () => { tip.hidden = true; };
+  const fmt = (n, d = 0) => n.toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  // ISS 連續有人駐留天數
+  $('iss-days').firstChild.textContent = fmt(Math.floor((Date.now() - Date.UTC(2000, 10, 2, 9, 21)) / 864e5));
+
+  // 星鏈：伺服器 /api/starlink 的 TLE（CelesTrak），用平均運動算平均高度
+  (async () => {
+    try {
+      const res = await fetch('/api/starlink');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const at = Number(res.headers.get('X-Fetched-At'));
+      const lines = text.split(/\r?\n/);
+      const alts = [];
+      for (const l of lines) {
+        if (!l.startsWith('2 ')) continue;
+        const n = parseFloat(l.slice(52, 63)) * 2 * Math.PI / 86400; // rad/s
+        if (!(n > 0)) continue;
+        const a = Math.cbrt(398600.4418 / (n * n));
+        alts.push(a - 6378.137);
+      }
+      $('sl-count').innerHTML = `${fmt(alts.length)}<span class="unit">顆</span>`;
+      $('sl-note').textContent = `CelesTrak 軌道資料${at ? `（${new Date(at).toLocaleString('zh-TW', { hour12: false })} 下載）` : ''}，含運作中和剛發射的`;
+      $('sl-low').innerHTML = `${fmt(alts.filter((h) => h < 350).length)}<span class="unit">顆</span>`;
+      // 直方圖 250–650 km，每 10 km
+      const lo = 250, hi = 650, step = 10, bins = new Array((hi - lo) / step).fill(0);
+      for (const h of alts) if (h >= lo && h < hi) bins[Math.floor((h - lo) / step)]++;
+      const max = Math.max(...bins, 1);
+      const hist = $('sl-hist'), tbody = $('sl-table').tBodies[0];
+      bins.forEach((c, i) => {
+        const b = document.createElement('div');
+        b.className = 'bar';
+        b.style.height = `${(c / max) * 100}%`;
+        const range = `${lo + i * step}–${lo + (i + 1) * step} km`;
+        b.addEventListener('mousemove', (e) => showTip(e, `<b>${range}</b><br>${fmt(c)} 顆`));
+        b.addEventListener('mouseleave', hideTip);
+        hist.append(b);
+        if (c) tbody.insertAdjacentHTML('beforeend', `<tr><td>${range}</td><td>${fmt(c)}</td></tr>`);
+      });
+      $('sl-axis').innerHTML = [250, 350, 450, 550, 650].map((v) => `<span>${v} km</span>`).join('');
+    } catch (err) {
+      $('sl-note').textContent = `星鏈資料讀取失敗（${err.message}）；請從本機伺服器開啟這一頁`;
+      $('sl-live').textContent = '無資料';
+    }
+  })();
+
+  // 行星日心距離
+  const ms = Date.now();
+  const rows = PLANETS.map((p) => {
+    const v = planetPosition(p, ms);
+    const r = Math.hypot(v.x, v.y, v.z);
+    return { p, r, lightMin: r * 149597870.7 / 299792.458 / 60, years: periodDays(p) / 365.25 };
+  });
+  const maxR = Math.max(...rows.map((x) => x.r));
+  const bars = $('pl-bars'), ptb = $('pl-table').tBodies[0];
+  for (const { p, r, lightMin, years } of rows) {
+    const light = lightMin < 60 ? `${fmt(lightMin, 1)} 分鐘` : `${fmt(lightMin / 60, 1)} 小時`;
+    const lab = document.createElement('div'); lab.className = 'lab'; lab.textContent = `${p.name} ${p.en}`;
+    const track = document.createElement('div'); track.className = 'track';
+    const fill = document.createElement('div'); fill.className = 'fill'; fill.style.width = `${Math.max(0.6, (r / maxR) * 100)}%`;
+    fill.addEventListener('mousemove', (e) => showTip(e, `<b>${p.name}</b><br>${fmt(r, 2)} AU · 光要走 ${light}`));
+    fill.addEventListener('mouseleave', hideTip);
+    track.append(fill);
+    const val = document.createElement('div'); val.className = 'val'; val.textContent = `${fmt(r, 2)} AU`;
+    bars.append(lab, track, val);
+    ptb.insertAdjacentHTML('beforeend', `<tr><td>${p.name} ${p.en}</td><td>${fmt(r, 2)}</td><td>${light}</td><td>${fmt(years, years < 10 ? 2 : 1)}</td></tr>`);
+  }
+</script>
+</body>
+</html>
