@@ -1,0 +1,321 @@
+// 地磁（太空俯瞰）：地球磁場的磁力線、范艾倫輻射帶，以及極光（太空俯瞰的極光橢圓、台灣仰望的北方低空紅色極光）。
+// - 磁場用「傾斜的偶極」近似：偶極軸穿過地磁北極（IGRF 2025 約北緯 80.8°、西經 72.7°）和地磁南極（對蹠點）。
+//   磁力線在磁座標裡是 r = L cos²λ（L：赤道上離地心幾個地球半徑，λ：磁緯）。
+//   太陽風把向陽面的磁場壓扁、背陽面拉成長長的磁尾（vertex shader 依太陽方向變形，示意）。
+//   磁力線上的光點從南半球流向北半球（磁力線的方向：從地理南極附近出來、回到地理北極附近）。
+// - 范艾倫輻射帶：內帶（L 1.3–2.3，質子為主）往西漂移，外帶（L 3.2–6，電子為主）往東漂移，粒子點是示意。
+// - 極光橢圓：繞著地磁極、磁緯約 65°–75° 的一圈，夜側比較低緯、日側比較高緯；大小和亮度依 Kp 指數
+//   （NOAA SWPC 即時估計值），Kp 越大越往低緯擴張。綠色（氧原子 557.7 nm，約 100–200 km）在下、紅色（630 nm，200 km 以上）在上，
+//   高度放大約 2 倍才看得出簾幕。
+// 場景座標和 app.js 相同：地球半徑 1，+X = 0°E、+Y = 北、−Z = 90°E（地球固定座標）。
+import * as THREE from 'three';
+
+const DEG = Math.PI / 180;
+export const DIPOLE_NORTH = { lat: 80.8, lng: -72.7 }; // IGRF 2025 地磁北極（近似）
+
+// 偶極的座標軸：P = 地磁北極方向，m1、m2 = 磁赤道面上互相垂直的兩個方向（m1 在本初子午線那側）
+export function dipoleAxes(geoToVec) {
+  const P = geoToVec(DIPOLE_NORTH.lat, DIPOLE_NORTH.lng, 0).normalize();
+  const m1 = new THREE.Vector3(1, 0, 0).addScaledVector(P, -P.x).normalize();
+  const m2 = new THREE.Vector3().crossVectors(P, m1);
+  return { P, m1, m2 };
+}
+
+const AXIS_GLSL = /* glsl */ `
+  uniform vec3 P, m1, m2, sunDir;
+  uniform float time;
+  // 磁座標（磁經 phi、磁緯 lam、半徑 r）→ 場景座標
+  vec3 magToScene(float phi, float lam, float r) {
+    return r * (cos(lam) * (cos(phi) * m1 + sin(phi) * m2) + sin(lam) * P);
+  }
+  // 太陽風造成的變形（示意）：向陽面壓扁、背陽面拉長成磁尾
+  vec3 solarWind(vec3 p) {
+    float r = length(p), d = dot(p, sunDir);
+    if (d > 0.0) p -= sunDir * d * clamp((r - 2.0) / 12.0, 0.0, 0.45);
+    else p += sunDir * d * clamp((r - 2.5) / 6.0, 0.0, 1.6);
+    return p;
+  }
+`;
+
+export class Geomag {
+  constructor(axes) {
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    this.uniforms = {
+      P: { value: axes.P }, m1: { value: axes.m1 }, m2: { value: axes.m2 },
+      sunDir: { value: new THREE.Vector3(1, 0, 0) }, time: { value: 0 },
+    };
+    this.group.add(this.fieldLines(), this.belts());
+  }
+
+  fieldLines() {
+    const Ls = [1.5, 2, 2.8, 3.8, 5, 6.8, 9, 12];
+    const lons = 12, N = 120;
+    const pos = [], aU = [], aL = [];
+    for (const L of Ls) {
+      const lam0 = Math.acos(Math.sqrt(1 / L)); // 磁力線碰到地面的磁緯
+      for (let k = 0; k < lons; k++) {
+        const phi = (k / lons) * 2 * Math.PI + (L * 0.37); // 每個 L 稍微錯開，不會疊成一片
+        let prev = null;
+        for (let i = 0; i <= N; i++) {
+          const u = i / N, lam = -lam0 + 2 * lam0 * u; // u：0 = 南半球端、1 = 北半球端
+          const r = L * Math.cos(lam) ** 2;
+          const cur = [phi, lam, r, u];
+          if (prev) for (const q of [prev, cur]) { pos.push(q[0], q[1], q[2]); aU.push(q[3]); aL.push(L); }
+          prev = cur;
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); // 存 (phi, lam, r)，shader 換成場景座標
+    g.setAttribute('u', new THREE.Float32BufferAttribute(aU, 1));
+    g.setAttribute('L', new THREE.Float32BufferAttribute(aL, 1));
+    const m = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: AXIS_GLSL + /* glsl */ `
+        attribute float u, L;
+        varying float vU, vL, vR;
+        void main() {
+          vec3 p = solarWind(magToScene(position.x, position.y, position.z));
+          vU = u; vL = L; vR = position.z;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float time;
+        varying float vU, vL, vR;
+        void main() {
+          // 光點沿磁力線從南流向北；外圈的線比較長，流得比較快（看起來同步）
+          float flow = pow(fract(vU * (3.0 + vL * 0.4) - time * 0.35), 10.0);
+          vec3 col = mix(vec3(0.35, 0.85, 1.0), vec3(0.75, 0.5, 1.0), smoothstep(2.0, 9.0, vL));
+          float a = (0.16 + 0.9 * flow) * smoothstep(1.0, 1.08, vR); // 貼近地面淡出
+          gl_FragColor = vec4(col * a, 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const lines = new THREE.LineSegments(g, m);
+    lines.frustumCulled = false;
+    return lines;
+  }
+
+  belts() {
+    const n = 9000;
+    const pos = new Float32Array(n * 3), drift = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const inner = i < n * 0.4;
+      const L = inner ? 1.3 + Math.random() * 1.0 : 3.2 + Math.random() * 2.8;
+      // 粒子集中在磁赤道附近（被磁場來回反射，越靠赤道越多）
+      const g = (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+      const lam = g * Math.acos(Math.sqrt(1 / L)) * 0.75;
+      pos.set([Math.random() * 2 * Math.PI, lam, L * Math.cos(lam) ** 2], i * 3);
+      drift[i] = inner ? -(0.05 + Math.random() * 0.05) : 0.08 + Math.random() * 0.08; // 質子往西、電子往東
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('drift', new THREE.BufferAttribute(drift, 1));
+    const m = new THREE.ShaderMaterial({
+      uniforms: { ...this.uniforms, px: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+      vertexShader: AXIS_GLSL + /* glsl */ `
+        attribute float drift;
+        uniform float px;
+        varying float vInner;
+        void main() {
+          vec3 p = magToScene(position.x + time * drift, position.y, position.z);
+          vInner = drift < 0.0 ? 1.0 : 0.0;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(40.0 / -mv.z, 1.0, 3.0) * px;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vInner;
+        void main() {
+          vec2 d = gl_PointCoord * 2.0 - 1.0;
+          float a = exp(-dot(d, d) * 3.0) * 0.35;
+          vec3 col = mix(vec3(0.45, 0.55, 1.0), vec3(1.0, 0.55, 0.3), vInner); // 外帶藍紫（電子）、內帶橘紅（質子）
+          gl_FragColor = vec4(col * a, 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const pts = new THREE.Points(g, m);
+    pts.frustumCulled = false;
+    return pts;
+  }
+
+  update(on, sunDir) {
+    this.group.visible = on;
+    if (!on) return;
+    this.uniforms.sunDir.value.copy(sunDir);
+    this.uniforms.time.value = (performance.now() / 1000) % 10000;
+  }
+}
+
+// ---------- 極光 ----------
+const AURORA_GLSL = AXIS_GLSL + /* glsl */ `
+  uniform float kp;
+  // 極光橢圓的磁緯（度）：Kp 越大越往低緯；日側（MLT 12 時）高、夜側（0 時）低；加上慢慢扭動的波紋
+  float ovalLat(float phi) {
+    vec2 s = vec2(dot(sunDir, m1), dot(sunDir, m2));
+    float noonPhi = atan(s.y, s.x);
+    float lam0 = 70.5 - 2.1 * kp;
+    return lam0 + 4.0 * cos(phi - noonPhi) + 1.1 * sin(phi * 5.0 + time * 0.25) + 0.5 * sin(phi * 13.0 - time * 0.6);
+  }
+`;
+const AURORA_FRAG = /* glsl */ `
+  uniform float time, kp;
+  varying float vPhi, vV, vNight;
+  float rays(float x) {
+    return 0.55 + 0.45 * sin(x * 140.0 + 2.5 * sin(x * 9.0 + time * 0.8) + time * 0.9) * sin(x * 57.0 - time * 0.5);
+  }
+  void main() {
+    float r = rays(vPhi);
+    // 下面綠（557.7 nm）、上面紅（630 nm），底部邊緣比較銳利
+    float green = exp(-pow((vV - 0.18) / 0.16, 2.0)) * smoothstep(0.0, 0.06, vV);
+    float red = smoothstep(0.25, 0.7, vV) * (1.0 - vV) * 1.6;
+    vec3 col = vec3(0.25, 1.0, 0.45) * green + vec3(0.95, 0.2, 0.35) * red * (0.45 + 0.08 * kp);
+    float strength = (0.45 + 0.13 * kp) * vNight * r;
+    gl_FragColor = vec4(col * strength, 1.0);
+  }
+`;
+
+export class Aurora {
+  constructor(axes) {
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    this.uniforms = {
+      P: { value: axes.P }, m1: { value: axes.m1 }, m2: { value: axes.m2 },
+      sunDir: { value: new THREE.Vector3(1, 0, 0) }, time: { value: 0 }, kp: { value: 3 },
+    };
+    for (const hemi of [1, -1]) this.group.add(this.curtain(hemi), this.band(hemi));
+    // 台灣仰望：北方低空的紅色極光（跟著鏡頭的半球）
+    this.skyUniforms = {
+      up: { value: new THREE.Vector3(0, 1, 0) }, east: { value: new THREE.Vector3(1, 0, 0) }, north: { value: new THREE.Vector3(0, 0, -1) },
+      time: { value: 0 }, strength: { value: 0 },
+    };
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.ShaderMaterial({
+      uniforms: this.skyUniforms,
+      vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 up, east, north;
+        uniform float time, strength;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = dot(d, up);
+          if (h <= 0.0) discard;
+          float az = atan(dot(d, east), dot(d, north)); // 0 = 正北
+          float spread = exp(-pow(az / 0.75, 2.0));
+          // 低緯看到的極光：紅色（高空的 630 nm）為主、偏紫紅，底部偶爾帶一點粉紅；垂直的光柱慢慢飄
+          // 光柱：粗細、間距不規則，慢慢飄動、明暗起伏
+          float rays = 0.5 + 0.5 * sin(az * 38.0 + 3.0 * sin(az * 7.0 + time * 0.4) + 1.5 * sin(az * 17.0 - time * 0.23) + time * 0.5);
+          rays *= 0.55 + 0.45 * sin(az * 11.0 - time * 0.31 + sin(az * 3.0 + time * 0.17) * 2.0);
+          rays = 0.25 + 0.95 * rays;
+          float glow = exp(-h * 4.5) * spread;
+          vec3 col = mix(vec3(0.95, 0.12, 0.3), vec3(0.75, 0.2, 0.75), smoothstep(0.05, 0.35, h));
+          gl_FragColor = vec4(col * glow * rays * strength, 1.0);
+        }`,
+      side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+    }));
+    this.sky.renderOrder = 15; // 星星之後、烏雲（20）之前：雲會擋住極光
+    this.sky.frustumCulled = false;
+    this.sky.visible = false;
+    this.skyGroup = new THREE.Group();
+    this.skyGroup.renderOrder = 15;
+    this.skyGroup.add(this.sky);
+  }
+
+  // 垂直的光簾（地面上 100 km 到約 500 km，高度放大約 2 倍）
+  curtain(hemi) {
+    const N = 360;
+    const phi = [], v = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      for (const k of [0, 1]) { phi.push((i / N) * 2 * Math.PI); v.push(k); }
+      if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Array(phi.length * 3).fill(0), 3));
+    g.setAttribute('phi', new THREE.Float32BufferAttribute(phi, 1));
+    g.setAttribute('v', new THREE.Float32BufferAttribute(v, 1));
+    g.setIndex(idx);
+    const m = new THREE.ShaderMaterial({
+      uniforms: { ...this.uniforms, hemi: { value: hemi } },
+      vertexShader: AURORA_GLSL + /* glsl */ `
+        attribute float phi, v;
+        uniform float hemi;
+        varying float vPhi, vV, vNight;
+        void main() {
+          float lam = ovalLat(phi) * ${DEG};
+          vec3 p = magToScene(phi, hemi * lam, 1.0157 + v * 0.063);
+          vPhi = phi; vV = v;
+          vNight = smoothstep(0.2, -0.25, dot(normalize(p), sunDir)); // 白天看不到
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: AURORA_FRAG,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+
+  // 從上往下看的光帶（垂直的光簾從太空看只是一條細線，所以另外畫一圈水平的光帶）
+  band(hemi) {
+    const N = 360, W = 6;
+    const phi = [], v = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      for (let k = 0; k <= W; k++) { phi.push((i / N) * 2 * Math.PI); v.push(k / W); }
+      if (i < N) for (let k = 0; k < W; k++) {
+        const a = i * (W + 1) + k, b = a + W + 1;
+        idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Array(phi.length * 3).fill(0), 3));
+    g.setAttribute('phi', new THREE.Float32BufferAttribute(phi, 1));
+    g.setAttribute('v', new THREE.Float32BufferAttribute(v, 1));
+    g.setIndex(idx);
+    const m = new THREE.ShaderMaterial({
+      uniforms: { ...this.uniforms, hemi: { value: hemi } },
+      vertexShader: AURORA_GLSL + /* glsl */ `
+        attribute float phi, v;
+        uniform float hemi;
+        varying float vPhi, vV, vNight;
+        void main() {
+          float w = 2.5 + 0.6 * kp; // 光帶寬度（度）
+          float lam = (ovalLat(phi) + (v - 0.5) * w) * ${DEG};
+          vec3 p = magToScene(phi, hemi * lam, 1.018);
+          vPhi = phi; vV = v;
+          vNight = smoothstep(0.2, -0.25, dot(normalize(p), sunDir));
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float time, kp;
+        varying float vPhi, vV, vNight;
+        void main() {
+          float across = exp(-pow((vV - 0.5) / 0.22, 2.0));
+          float r = 0.6 + 0.4 * sin(vPhi * 90.0 + time * 0.7) * sin(vPhi * 23.0 - time * 0.3);
+          gl_FragColor = vec4(vec3(0.25, 1.0, 0.5) * across * r * vNight * (0.25 + 0.07 * kp), 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+
+  // space：太空俯瞰顯示極光橢圓；sky：台灣仰望的強度（0 = 不顯示）
+  update({ on, space, sunDir, kp, sky = 0, camera, up, east, north }) {
+    const t = (performance.now() / 1000) % 10000;
+    this.group.visible = on && space;
+    this.uniforms.sunDir.value.copy(sunDir);
+    this.uniforms.time.value = t;
+    this.uniforms.kp.value = kp;
+    this.sky.visible = on && sky > 0;
+    if (this.sky.visible) {
+      const u = this.skyUniforms;
+      u.up.value.copy(up); u.east.value.copy(east); u.north.value.copy(north);
+      u.time.value = t;
+      u.strength.value = sky;
+      this.skyGroup.position.copy(camera.position);
+      this.sky.scale.setScalar(camera.far * 0.42);
+    }
+  }
+}

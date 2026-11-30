@@ -22,6 +22,7 @@ import { Meteors, ImpactFlashes, activeShowers, raDecDir } from './meteors.js';
 import { COMETS, cometPosition, cometActivity, tailLengthAu, CometVisual } from './comets.js';
 import { PLANETS, planetPosition } from './planets.js';
 import { Storm } from './storm.js';
+import { Geomag, Aurora, dipoleAxes, DIPOLE_NORTH } from './geomag.js';
 import { LunarView, LUNAR_INFO } from './lunar.js';
 
 const sgp4 = window.satellite;
@@ -956,7 +957,12 @@ function updateHint() {
       ? '目前清單中沒有衛星在台灣的地平線上'
       : `拖曳轉動視線・滾輪縮放・黃色圓為地平線${altAzOn ? '，淺色圓為仰角 30°、60°，斜線是每 45° 的方位' : ''}・點選清單可對準衛星`;
   }
+  const extra = auroraHintText?.();
+  if (extra) text = `${extra}・${text}`;
   if ($('hint').textContent !== text) $('hint').textContent = text;
+  // 左下角的鏡頭高度跟著提示列的實際高度往上讓（提示列可能折成好幾行）
+  const hh = `${$('hint').offsetHeight || 18}px`;
+  if (document.body.style.getPropertyValue('--hint-h') !== hh) document.body.style.setProperty('--hint-h', hh);
 }
 
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
@@ -1845,6 +1851,91 @@ $('meteors-toggle').addEventListener('pointerenter', () => {
     : '現在沒有主要流星雨，只有零星的偶發流星';
   $('meteors-toggle').title = `從台灣仰望看流星（在太空俯瞰按會自動切到仰望；白天幾乎看不到）。月球沒有大氣，月球視角看的是流星體撞上月面的閃光（暗面比較明顯）。數量比真實多。\n${now}`;
 });
+
+// 地磁、極光（geomag.js）。地磁：太空俯瞰的磁力線、范艾倫輻射帶、地磁南北極（在仰望按會切回太空俯瞰）。
+// 極光：太空俯瞰的南北極光橢圓、台灣仰望時北方低空的紅色極光；大小和亮度依 NOAA SWPC 的即時 Kp 指數（/api/kp，每 10 分鐘更新）。
+// 都預設關，記在 localStorage，網址 ?geomag=1、?aurora=1
+const GEOMAG_KEY = 'geomag-enabled', AURORA_KEY = 'aurora-enabled';
+const magAxes = dipoleAxes(geoToVec);
+const geomag = new Geomag(magAxes);
+const aurora = new Aurora(magAxes);
+scene.add(geomag.group, aurora.group, aurora.skyGroup);
+let geomagOn = false, auroraOn = false;
+let kpInfo = null;      // { kp, time, max }（NOAA SWPC）
+let kpFetchedAt = 0;
+const KP_DEFAULT = 3;   // 抓不到 Kp 時用的值
+const KP_REFRESH_MS = 10 * 60e3;
+const TAIWAN_AURORA_KP = 8; // 台灣（磁緯約 14°）大概要 Kp 8–9 的超級磁暴才看得到北方低空的紅色極光
+function auroraKp() { return kpInfo?.kp ?? KP_DEFAULT; }
+// 台灣仰望的極光強度：Kp 夠大時是真的；不夠時顯示「模擬 2024 年 5 月超級磁暴」的樣子（提示列會註明）
+function auroraSkyStrength() {
+  const kp = auroraKp();
+  return kp >= TAIWAN_AURORA_KP ? Math.min(1.6, 0.6 + (kp - TAIWAN_AURORA_KP) * 0.5) : 0.8;
+}
+async function loadKp() {
+  if (Date.now() - kpFetchedAt < KP_REFRESH_MS) return;
+  kpFetchedAt = Date.now();
+  try { kpInfo = await api('/api/kp'); } catch (err) { console.warn('Kp 指數載入失敗', err); }
+  updateHint();
+}
+function setGeomagOn(on, fromClick = false) {
+  geomagOn = on;
+  $('geomag-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(GEOMAG_KEY, on);
+  if (on && fromClick && !otherView() && view === 'sky') setView('space');
+  updateHint();
+}
+$('geomag-toggle').addEventListener('click', () => setGeomagOn(!geomagOn, true));
+function setAuroraOn(on) {
+  auroraOn = on;
+  $('aurora-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(AURORA_KEY, on);
+  if (on) loadKp();
+  updateHint();
+}
+$('aurora-toggle').addEventListener('click', () => setAuroraOn(!auroraOn));
+setInterval(() => { if (auroraOn) loadKp(); }, 60e3);
+// 地磁南北極的名稱（太空俯瞰）
+const magPoleEls = [
+  { dir: magAxes.P, text: `地磁北極（北緯 ${DIPOLE_NORTH.lat}°、西經 ${-DIPOLE_NORTH.lng}°）` },
+  { dir: magAxes.P.clone().negate(), text: `地磁南極（南緯 ${DIPOLE_NORTH.lat}°、東經 ${180 + DIPOLE_NORTH.lng}°）` },
+].map((p) => {
+  const el = document.createElement('span');
+  el.className = 'mag-pole';
+  el.textContent = `🧲 ${p.text}`;
+  el.hidden = true;
+  document.body.append(el);
+  return { ...p, el, pos: p.dir.clone().multiplyScalar(1.02) };
+});
+const mpNdc = new THREE.Vector3();
+function placeMagPoles() {
+  for (const p of magPoleEls) {
+    let ok = geomagOn && view === 'space' && !otherView() && !hiddenByEarth(p.pos);
+    if (ok) {
+      mpNdc.copy(p.pos).project(camera);
+      const x = (mpNdc.x + 1) / 2 * canvas.clientWidth, y = (1 - mpNdc.y) / 2 * canvas.clientHeight;
+      ok = mpNdc.z < 1 && x > -100 && x < canvas.clientWidth + 100 && y > -20 && y < canvas.clientHeight + 20;
+      if (ok) p.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
+    if (p.el.hidden === ok) p.el.hidden = !ok;
+  }
+}
+function auroraHintText() {
+  const parts = [];
+  if (geomagOn && view === 'space' && !otherView()) parts.push('地磁：傾斜偶極（IGRF 2025 近似），向陽面壓扁、背陽面磁尾（示意）・范艾倫帶：橘＝內帶質子、藍紫＝外帶電子');
+  if (auroraOn && !otherView()) {
+    const kp = auroraKp();
+    const kpTxt = kpInfo ? `Kp ${kp.toFixed(1)}（NOAA 即時，6 小時最高 ${kpInfo.max.toFixed(1)}）` : `Kp 載入中，暫用 ${KP_DEFAULT}`;
+    if (view === 'sky') {
+      parts.push(kp >= TAIWAN_AURORA_KP
+        ? `極光：${kpTxt}，超級磁暴！台灣北方低空可能看得到紅色極光`
+        : `極光：${kpTxt}，台灣看不到；北方紅光是模擬 Kp 8–9 超級磁暴（2024/5/11 合歡山曾拍到）`);
+    } else {
+      parts.push(`極光：${kpTxt}，Kp 越大越往低緯、越亮；只有夜側看得到`);
+    }
+  }
+  return parts.join('・');
+}
 
 // 烏雲閃電（storm.js）：地球仰望時的雲層、地平線霧氣、閃電和雷電。在太空俯瞰按會自動切到仰望。
 // 預設關，記在 localStorage，網址 ?storm=1
@@ -2742,6 +2833,12 @@ function frame() {
   stars.rotation.y = -sgp4.gstime(new Date(ms));
   updateSkyLight();
   meteors.update(ms, up, view === 'sky', skyGlow, renderer.getPixelRatio());
+  geomag.update(geomagOn && view === 'space', earthUniforms.sunDir.value);
+  aurora.update({
+    on: auroraOn, space: view === 'space', sunDir: earthUniforms.sunDir.value, kp: auroraKp(),
+    sky: view === 'sky' ? auroraSkyStrength() * (1 - skyGlow) : 0, camera, up, east, north,
+  });
+  placeMagPoles();
   storm.update({
     on: stormOn && view === 'sky', camera, up, east, north, sunEl: skySunEl,
     width: canvas.clientWidth * renderer.getPixelRatio(), height: canvas.clientHeight * renderer.getPixelRatio(),
@@ -2882,6 +2979,12 @@ async function start() {
   let meteorsStart = params.get('meteors') === '1';
   try { meteorsStart ||= localStorage.getItem(METEORS_KEY) === '1'; } catch { /* optional */ }
   if (meteorsStart) setMeteorsOn(true);
+  let geomagStart = params.get('geomag') === '1';
+  try { geomagStart ||= localStorage.getItem(GEOMAG_KEY) === '1'; } catch { /* optional */ }
+  if (geomagStart) setGeomagOn(true);
+  let auroraStart = params.get('aurora') === '1';
+  try { auroraStart ||= localStorage.getItem(AURORA_KEY) === '1'; } catch { /* optional */ }
+  if (auroraStart) setAuroraOn(true);
   let stormStart = params.get('storm') === '1';
   try { stormStart ||= localStorage.getItem(STORM_KEY) === '1'; } catch { /* optional */ }
   if (stormStart) setStormOn(true);

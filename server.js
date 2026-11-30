@@ -315,6 +315,30 @@ setInterval(() => {
   if (clouds || fs.existsSync(CLOUDS_HISTORY_DIR)) getClouds().catch(() => {});
 }, CLOUDS_CHECK);
 
+// 地磁活動 Kp 指數（NOAA SWPC 每分鐘的即時估計值，公開、不用金鑰），給極光圖層決定極光橢圓的大小和亮度。
+// 回傳最新一筆和檔案裡（約最近 6 小時）的最大值；快取 10 分鐘
+const KP_URL = 'https://services.swpc.noaa.gov/json/planetary_k_index_1m.json';
+const KP_TTL = 10 * 60e3;
+async function getKp() {
+  return cached('kp', KP_TTL, async () => {
+    let res;
+    try {
+      res = await fetch(KP_URL, { signal: AbortSignal.timeout(20000) });
+    } catch {
+      throw new ApiError(502, '無法連線到 NOAA SWPC');
+    }
+    if (!res.ok) throw new ApiError(502, `NOAA SWPC 回應 HTTP ${res.status}`);
+    let list;
+    try { list = await res.json(); } catch { throw new ApiError(502, 'NOAA SWPC 資料格式錯誤'); }
+    const rows = (Array.isArray(list) ? list : [])
+      .map((r) => ({ t: Date.parse(`${r?.time_tag}Z`), kp: Number(r?.estimated_kp ?? r?.kp_index) }))
+      .filter((r) => Number.isFinite(r.t) && Number.isFinite(r.kp));
+    if (!rows.length) throw new ApiError(502, 'NOAA SWPC 沒有 Kp 資料');
+    const last = rows[rows.length - 1];
+    return { kp: last.kp, time: last.t, max: Math.max(...rows.map((r) => r.kp)), source: 'NOAA SWPC' };
+  });
+}
+
 // 氣象署測站即時觀測（O-A0003-001，約 360 站、每 10 分鐘，公開 S3 不用授權碼），給溫度／風圖層用。
 // 只回傳畫面需要的欄位；缺測（-99 之類）變成 null。
 const WEATHER_URL = 'https://cwaopendata.s3.ap-northeast-1.amazonaws.com/Observation/O-A0003-001.json';
@@ -654,6 +678,14 @@ const server = http.createServer(async (req, res) => {
       const { image, obsTime } = await getClouds();
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Obs-Time': obsTime });
       res.end(image);
+    } catch (err) {
+      sendJson(res, err.status || 500, { error: err.status ? err.message : '伺服器錯誤' });
+    }
+    return;
+  }
+  if (pathname === '/api/kp') {
+    try {
+      sendJson(res, 200, await getKp());
     } catch (err) {
       sendJson(res, err.status || 500, { error: err.status ? err.message : '伺服器錯誤' });
     }
