@@ -871,9 +871,9 @@ function setView(next) {
 }
 
 // 太陽系、仰望畫面的貼圖和星表出處（CC BY 4.0 要標示）
-const TEX_CREDIT = '貼圖：Solar System Scope（CC BY 4.0）、冥王星 NASA／New Horizons；星空：耶魯亮星星表';
+const TEX_CREDIT = '貼圖：Solar System Scope（CC BY 4.0）、冥王星 NASA／New Horizons；星空：耶魯亮星星表、銀河 ESO/S. Brunier（CC BY 4.0）';
 function updateHint() {
-  let text = '拖曳移動・右鍵（或 Shift＋左鍵）拖曳斜看・按住滾輪拖曳平移畫面・滾輪縮放・彩色直線連接台灣與地平線上的衛星・點選清單可標示軌道';
+  let text = '拖曳移動・右鍵（或 Shift＋左鍵）拖曳斜看・按住滾輪拖曳平移畫面・滾輪縮放・彩色直線連接台灣與地平線上的衛星・點選清單可標示軌道・銀河：ESO/S. Brunier（CC BY 4.0）';
   if (skyOn()) {
     const b = BODIES[skyView.body], i = skyView.info;
     const ns = (v, p, n) => `${v >= 0 ? p : n} ${Math.abs(v).toFixed(1)}°`;

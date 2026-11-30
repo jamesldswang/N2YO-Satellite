@@ -1,6 +1,6 @@
-// 擬真星空：耶魯亮星星表（BSC5，9096 顆、到 6.5 等，public/stars.json）＋銀河背景（Solar System Scope，CC BY 4.0）。
+// 擬真星空：耶魯亮星星表（BSC5，9096 顆、到 6.5 等，public/stars.json）＋銀河背景（ESO/S. Brunier 全天銀河全景 eso0932a，CC BY 4.0）。
 // - 星星位置是真的（赤經赤緯 J2000），大小和亮度依星等，顏色依表面溫度（黑體近似，再往白色淡化，肉眼看到的星色本來就很淡）。
-// - 銀河貼圖是銀道座標的等距長方投影（中央 = 銀河中心，上方是銀道南），shader 裡用 J2000 赤道→銀道矩陣對齊。
+// - 銀河貼圖是銀道座標的等距長方投影（中央 = 銀河中心，上方是銀道北，銀經往左增加），shader 裡用 J2000 赤道→銀道矩陣對齊。
 // - 回傳的 Group 是「赤道座標系」：+X = 春分點（赤經 0°）、+Y = 天球北極、−Z = 赤經 90°（和地球畫面 geoToVec 的經度方向一樣）。
 //   地球畫面：rotation.y = −GMST（星星在地球固定座標裡繞地軸轉）。
 //   黃道座標的畫面（太陽系、月球）：rotation.x = −黃赤交角（ECLIPTIC_TILT），+Y 變成黃道北極。
@@ -68,11 +68,14 @@ function milkyWay(texUrl) {
         vec3 g = A * eq;                           // 銀道直角座標
         float l = atan(g.y, g.x);
         float b = asin(clamp(g.z, -1.0, 1.0));
-        vec2 uv = vec2(fract(0.5 - l / 6.28318530718), 0.5 - b / 3.14159265359);
-        vec3 c = texture2D(map, uv).rgb;
-        // 貼圖本身很暗，稍微拉亮銀河、壓掉貼圖裡的小星點（星星由星表畫）
-        float lum = dot(c, vec3(0.299, 0.587, 0.114));
-        c *= smoothstep(0.015, 0.09, lum) * 1.6;
+        vec2 uv = vec2(fract(0.5 - l / 6.28318530718), 0.5 + b / 3.14159265359);
+        vec3 c = texture2D(map, uv).rgb;            // 已是線性（貼圖 sRGB）
+        // 扣掉照片的天空底色（不然整個太空變灰），銀河本體拉亮、加一點飽和度，塵埃帶的棕色、核心的暖黃才明顯
+        float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float keep = smoothstep(0.0025, 0.02, lum);
+        c = max(c - 0.0025, 0.0) * keep;
+        c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.35);
+        c = max(c, 0.0) * 2.2;
         gl_FragColor = vec4(c * gain, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -83,6 +86,71 @@ function milkyWay(texUrl) {
   m.renderOrder = -1000;
   m.frustumCulled = false;
   return m;
+}
+
+// 銀河星塵：星表只到 6.5 等，銀河照片裡的小星點又被濾掉了（放大時是一顆顆模糊的方塊），
+// 所以另外撒 DUST_COUNT 顆很暗的小星點，沿銀道面集中、往銀心更密，看起來才是「滿滿的星星」。位置是隨機的（固定亂數種子），不是真的星
+const DUST_COUNT = 40000;
+function starDust(pixelRatio) {
+  let seed = 20261130;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const pos = new Float32Array(DUST_COUNT * 3), col = new Float32Array(DUST_COUNT * 3), amp = new Float32Array(DUST_COUNT);
+  for (let i = 0; i < DUST_COUNT; i++) {
+    let l, b;
+    if (rnd() < 0.7) {
+      // 銀盤：銀緯是拉普拉斯分布（尺度 5°），銀經往銀心集中
+      do { l = (rnd() * 2 - 1) * Math.PI; } while (rnd() > 0.35 + 0.65 * Math.exp(-(l * l) / (2 * 1.0 * 1.0)));
+      const u = rnd() - 0.5;
+      b = -Math.sign(u) * 5 * DEG * Math.log(1 - 2 * Math.abs(u)) * (1 + 0.8 * Math.exp(-(l * l) / 0.3));
+      b = THREE.MathUtils.clamp(b, -Math.PI / 2, Math.PI / 2);
+    } else {
+      l = rnd() * 2 * Math.PI;
+      b = Math.asin(rnd() * 2 - 1);
+    }
+    const g = [Math.cos(b) * Math.cos(l), Math.cos(b) * Math.sin(l), Math.sin(b)];
+    // 銀道 → 赤道：GAL 是赤道 → 銀道（列優先），反過來用轉置
+    const e = [0, 1, 2].map((k) => GAL[k] * g[0] + GAL[3 + k] * g[1] + GAL[6 + k] * g[2]);
+    pos.set([e[0], e[2], -e[1]], i * 3);
+    const t = rnd();
+    const c = t < 0.25 ? [0.75, 0.85, 1] : t < 0.6 ? [1, 0.92, 0.8] : [1, 1, 1];
+    col.set(c, i * 3);
+    amp[i] = 0.12 + 0.55 * Math.pow(rnd(), 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('amp', new THREE.BufferAttribute(amp, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { pixelRatio: { value: pixelRatio }, gain: { value: 1 } },
+    vertexShader: /* glsl */`
+      attribute vec3 color;
+      attribute float amp;
+      uniform float pixelRatio;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vColor = color;
+        vAlpha = amp;
+        gl_PointSize = (1.3 + amp * 1.6) * pixelRatio;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float gain;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vec2 p = gl_PointCoord * 2.0 - 1.0;
+        float r2 = dot(p, p);
+        if (r2 > 1.0) discard;
+        gl_FragColor = vec4(vColor, exp(-r2 * 3.0) * vAlpha * gain);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.renderOrder = -999;
+  pts.frustumCulled = false;
+  return pts;
 }
 
 function starPoints(data, pixelRatio) {
@@ -154,7 +222,10 @@ function starPoints(data, pixelRatio) {
 export function makeStarSky(texBase = 'textures', { milkyWay: withMilkyWay = true } = {}) {
   const group = new THREE.Group();
   group.name = 'star-sky';
-  if (withMilkyWay) group.add(group.userData.milkyWay = milkyWay(`${texBase}/milkyway_4096.jpg`));
+  if (withMilkyWay) {
+    group.add(group.userData.milkyWay = milkyWay(`${texBase}/milkyway_eso_4096.jpg`));
+    group.add(group.userData.dust = starDust(Math.min(window.devicePixelRatio || 1, 2)));
+  }
   group.userData.points = null;
   loadStars().then(({ data }) => {
     if (!data?.length) return;
@@ -171,6 +242,8 @@ export function setSkyBrightness(group, { glow = 0, twinkle = false, time = 0 } 
   const pts = group.userData.points;
   const mw = group.userData.milkyWay;
   if (mw) mw.material.uniforms.gain.value = Math.max(0, 1 - glow * 3);
+  const dust = group.userData.dust;
+  if (dust) dust.material.uniforms.gain.value = Math.max(0, 1 - glow * 4);
   if (!pts) return;
   const u = pts.material.uniforms;
   u.limit.value = THREE.MathUtils.lerp(6.5, -1.5, Math.min(1, glow));
