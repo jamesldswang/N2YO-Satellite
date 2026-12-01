@@ -834,9 +834,86 @@ const server = http.createServer(async (req, res) => {
   serveStatic(pathname, res);
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`奔向口拉卜 Hie to Kolob. ${VERSION}：http://localhost:${PORT}`);
-  if (!apiKey()) console.log('尚未設定 N2YO_API_KEY，請見 README.md');
-  // 開始監聽才收集：重複啟動時第二個會因 port 被占用而結束，不會兩個一起寫檔
-  startCollector(CACHE_DIR);
+// 啟動參數（start.cmd / start.vbs 會帶）：--open 啟動後打開瀏覽器；--gui 有問題時跳出對話框（背景執行沒有視窗可看）
+const OPEN_BROWSER = process.argv.includes('--open');
+const GUI = process.argv.includes('--gui');
+const PAGE_URL = `http://localhost:${PORT}`;
+
+function openBrowser() {
+  const { spawn } = require('child_process');
+  spawn('explorer.exe', [PAGE_URL], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+}
+
+function showDialog(msg, icon) {
+  if (!GUI) return;
+  const { spawnSync } = require('child_process');
+  // 訊息走環境變數，免得引號、中文在命令列裡出問題；TopMost 讓對話框不會躲在其他視窗後面
+  spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form -Property @{TopMost=$true}; ' +
+    `[void][System.Windows.Forms.MessageBox]::Show($f, $env:KOLOB_MSG, 'Satellite Tracker', 'OK', '${icon}')`],
+  { windowsHide: true, env: { ...process.env, KOLOB_MSG: msg } });
+}
+
+// 誰在用這個 port：null = 沒人；{ ours, version } = 有人回應。
+// 兩個位址都要試：瀏覽器的 localhost 可能先連 IPv6 的 ::1，別的程式若聽在 [::]:port，
+// 我們綁 127.0.0.1 不會失敗，但瀏覽器會連到它（就是那個「Not found」）。
+async function whoIsOnPort() {
+  for (const host of ['127.0.0.1', '[::1]']) {
+    try {
+      const res = await fetch(`http://${host}:${PORT}/api/config`, { signal: AbortSignal.timeout(3000) });
+      const body = await res.json().catch(() => null);
+      return body && body.version && body.twTiles ? { ours: true, version: body.version } : { ours: false };
+    } catch (err) {
+      if (err.name === 'TimeoutError') return { ours: false }; // 連得上但不回應：也是別的程式
+    }
+  }
+  return null;
+}
+
+function portOwner() {
+  const { execFileSync } = require('child_process');
+  try {
+    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      '[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' +
+      `Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ` +
+      'ForEach-Object { $p = Get-Process -Id $_ -ErrorAction SilentlyContinue; if ($p) { "$($p.ProcessName)（PID $($p.Id)）$($p.Path)" } }'],
+    { windowsHide: true, encoding: 'utf8', timeout: 15000 }).trim();
+  } catch { return ''; }
+}
+
+function portBusy(info) {
+  if (info && info.ours) {
+    console.log(`伺服器已經在執行了（版本 ${info.version}）：${PAGE_URL}`);
+    if (info.version !== VERSION) {
+      const msg = `已經有另一個版本（${info.version}）的伺服器在 ${PAGE_URL} 執行，可能是舊資料夾或開機自動啟動的那一個。\n\n` +
+        `這次打開的網頁會是那個舊版。要改用這個版本（${VERSION}），請先結束舊的伺服器（見 README.md「啟動」一節），再重新啟動。`;
+      console.log(msg);
+      showDialog(msg, 'Information');
+    }
+    if (OPEN_BROWSER) openBrowser();
+    process.exit(0); // 載入時就有計時器在跑，不明確結束的話這個多餘的程序會一直留著
+  }
+  const owner = portOwner();
+  const msg = `連接埠 ${PORT} 已經被其他程式占用${owner ? `：\n${owner}` : '。'}\n\n` +
+    `衛星追蹤的伺服器沒有啟動。請關掉那個程式，或在 .env 加一行 PORT=8080（換一個沒人用的號碼）再重新啟動。`;
+  console.error(msg);
+  showDialog(msg, 'Warning');
+  process.exit(1);
+}
+
+server.on('error', async (err) => {
+  if (err.code !== 'EADDRINUSE') throw err;
+  portBusy(await whoIsOnPort() || { ours: false });
 });
+
+(async () => {
+  const existing = await whoIsOnPort();
+  if (existing) { portBusy(existing); return; }
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`奔向口拉卜 Hie to Kolob. ${VERSION}：${PAGE_URL}`);
+    if (!apiKey()) console.log('尚未設定 N2YO_API_KEY，請見 README.md');
+    // 開始監聽才收集：重複啟動時第二個會因 port 被占用而結束，不會兩個一起寫檔
+    startCollector(CACHE_DIR);
+    if (OPEN_BROWSER) openBrowser();
+  });
+})();

@@ -11,6 +11,7 @@ if not exist ".env" if exist ".env.example" (
   start "" notepad ".env"
 )
 
-start "" cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:8000"
-"%NODE%" server.js
+rem --open: the server opens the page once it is listening (or if it is already
+rem running); if the port is taken by another program it says so here instead.
+"%NODE%" server.js --open
 if errorlevel 1 pause

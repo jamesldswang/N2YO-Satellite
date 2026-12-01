@@ -44,7 +44,7 @@ description: 修改、測試「奔向口拉卜 Hie to Kolob.」（原名台灣�
 | `public/style.css` | 樣式，顏色變數在 `:root` |
 | `tools/check-sgp4.js` | 測試：比對 SGP4 和 N2YO 的位置（`npm run check`） |
 | `tools/check-passes.js` | 測試：比對過境預報和 N2YO 的 radiopasses / visualpasses（`npm run check:passes`） |
-| `start.cmd` / `start.vbs` | 啟動檔（有視窗／背景）。優先用同資料夾的 `node.exe`；沒有 `.env` 就從範本建立並開記事本。**兩個檔案只能用 ASCII 文字**（cmd、WSH 讀中文會亂碼），換行固定 CRLF（`.gitattributes`） |
+| `start.cmd` / `start.vbs` | 啟動檔（有視窗／背景）。優先用同資料夾的 `node.exe`；沒有 `.env` 就從範本建立並開記事本。瀏覽器由 server.js 開（`--open`：開始監聽後，或已經在跑的是自己時；`--gui`：port 被占用時用 PowerShell MessageBox 說明，給沒有視窗的 start.vbs 用）。啟動前 `whoIsOnPort()` 對 127.0.0.1 和 ::1 打 `/api/config` 判斷是不是自己（別的程式聽 `[::]` 時綁 127.0.0.1 不會失敗，瀏覽器的 localhost 卻會連到它）；被占用一律 `process.exit`（載入時有計時器，不會自己結束）。**兩個檔案只能用 ASCII 文字**（cmd、WSH 讀中文會亂碼），換行固定 CRLF（`.gitattributes`） |
 | `build.js` | 打包（`npm run dist`）→ `dist/SatelliteTracker-<版號>-win-x64/` 和 `.zip` |
 | `tools/release.sh`、`tools/release-body.js` | 建立 GitHub Release 並上傳 zip，說明取自 README 版本紀錄 |
 | `.env` | `N2YO_API_KEY`（**不在 git 裡，絕對不要 commit 或印出金鑰**）、可選 `PORT` |
