@@ -27,6 +27,9 @@ const TARGETS = [
   ['const-toggle', '星座'],
   ['meteors-toggle', '流星'],
   ['comets-toggle', '彗星', '慧星', '會星'],
+  ['skyclouds-toggle', '白雲', '雲朵', '白色的雲', '積雲', '百雲'],
+  ['fog-toggle', '霧氣', '起霧', '大霧', '濃霧', '霧', '霧器'],
+  ['rainbow-toggle', '彩虹', '彩紅', '採虹', '踩虹', '虹', 'rainbow'],
   ['storm-toggle', '烏雲閃電', '閃電', '打雷', '雷雨', '烏雲', '下雨'],
   ['geomag-toggle', '地磁', '磁場'],
   ['aurora-toggle', '極光'],
@@ -49,19 +52,29 @@ const TARGETS = [
   ['hint-toggle', '跑馬燈', '跑馬'],
   ['hush', '安靜', '閉嘴', '別念了', '不要念了', '停止朗讀'],
   ['text', '所有文字', '全部文字', '文字', '字幕'],
+  // 仰望時轉向方位（dir:方位角）。雙字的「東北」比單字的「東」長，會先比到
+  ['dir:45', '東北', 'northeast'],
+  ['dir:135', '東南', 'southeast'],
+  ['dir:225', '西南', 'southwest'],
+  ['dir:315', '西北', 'northwest'],
+  ['dir:0', '北', '北方', '北邊', '北面', '正北', 'north'],
+  ['dir:90', '東', '東方', '東邊', '東面', '正東', '冬', 'east'],
+  ['dir:180', '南', '南方', '南邊', '南面', '正南', 'south'],
+  ['dir:270', '西', '西方', '西邊', '西面', '正西', 'west'],
   ['fullscreen', '全螢幕', 'f11', 'f十一', 'ef11', '按f11', '全屏', '滿版', '大螢幕', '全畫面'],
 ];
 // [說法, 目標, 正式名稱（提示顯示用，例如誤認成「持輪」也顯示「齒輪」）]
 const ALIASES = TARGETS.flatMap(([id, ...names]) => names.map((n) => [n, id, names[0]])).sort((a, b) => b[0].length - a[0].length);
 const SCENES = ['earth-view', 'lunar-toggle', 'solar-toggle'];
 // 動作，不是開關（只說名稱就執行，提示不加「切換」）
-const ONCE = new Set(['shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush']);
+const ONCE = new Set(['shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush',
+  'dir:0', 'dir:45', 'dir:90', 'dir:135', 'dir:180', 'dir:225', 'dir:270', 'dir:315']);
 
 // 辨識結果偶爾是簡體字
 const SIMP = { 滚: '滾', 变: '變', 减: '減', 开: '開', 关: '關', 链: '鏈', 齿: '齒', 轮: '輪', 云: '雲', 图: '圖', 转: '轉', 闪: '閃', 电: '電', 极: '極', 银: '銀',
   设: '設', 单: '單', 乐: '樂', 纬: '緯', 线: '線', 标: '標', 卫: '衛', 阳: '陽', 视: '視', 拟: '擬', 轨: '軌', 边: '邊', 层: '層',
   风: '風', 温: '溫', 气: '氣', 显: '顯', 启: '啟', 闭: '閉', 进: '進', 乌: '烏', 场: '場', 经: '經', 观: '觀', 动: '動', 掉: '掉',
-  范: '範', 盘: '盤', 罗: '羅', 览: '覽', 号: '號', 声: '聲', 控: '控', 语: '語', 统: '統', 华: '華', 慧: '慧', 会: '會' };
+  范: '範', 盘: '盤', 罗: '羅', 览: '覽', 号: '號', 声: '聲', 控: '控', 语: '語', 统: '統', 华: '華', 慧: '慧', 会: '會', 东: '東', 雾: '霧' };
 const normalize = (t) => [...t.toLowerCase()].map((c) => SIMP[c] ?? c).join('').replace(/[\s，。、！？,.!?「」]/g, '');
 
 function findTarget(text) {
@@ -96,14 +109,22 @@ export function parse(raw) {
 }
 
 // 執行一個指令；回傳 true 表示有對應的按鈕（就算狀態本來就是那樣）
-function apply({ id, act }) {
-  if (id === 'voice') { if (act !== 'on') setVoice(false); return true; }
-  if (id === 'fullscreen') { fullscreen(act); return true; }
+// c.state 記執行後的狀態（on／off），提示才能顯示「開」「關」，不是「切換」
+function apply(c) {
+  const { id, act } = c;
+  const set = (on) => { c.state = on ? 'on' : 'off'; return true; };
+  if (id === 'voice') { if (act !== 'on') setVoice(false); return set(act === 'on'); }
+  if (id === 'fullscreen') { const full = isBrowserFull(); fullscreen(act); return set(act === 'toggle' ? !full : act === 'on'); }
   if (id.startsWith('shutdown-') || id.startsWith('quit-') || id === 'power-cancel') { power(id); return true; }
   if (id === 'zoom-in' || id === 'zoom-out') { zoom(id === 'zoom-in' ? -1 : 1); return true; }
   // 滾輪上／下：像滑鼠滾輪轉 3 格（比「放大／縮小」小一點）；滾輪往上 = 拉近
   if (id === 'wheel-up' || id === 'wheel-down') { zoom(id === 'wheel-up' ? -1 : 1, 3, 100); return true; }
   if (id === 'home') return Boolean(window.kolob?.goHome());
+  if (id.startsWith('dir:')) {
+    const r = window.kolob?.faceDir(Number(id.slice(4)));
+    setTimeout(() => toast(r ? `🎤 ${r}` : '🎤 方位只能在「仰望」時用（先說「仰望」）', r ? 'ok' : 'err', 3500), 0);
+    return true;
+  }
   if (id === 'faster' || id === 'slower') {
     const r = window.kolob?.simStep(id === 'faster' ? 2 : 0.5);
     if (r) setTimeout(() => toast(`🎤 ${r}`, 'ok'), 0);
@@ -111,12 +132,12 @@ function apply({ id, act }) {
   }
   if (id === 'read-hint') { if (act === 'off') hush(); else readHint(); return true; }
   if (id === 'hush') { hush(); return true; }
-  if (id === 'text') { setTextOn(act === 'toggle' ? document.body.classList.contains('text-off') : act === 'on'); return true; }
+  if (id === 'text') { const on = act === 'toggle' ? document.body.classList.contains('text-off') : act === 'on'; setTextOn(on); return set(on); }
   if (id.startsWith('view:')) {
     let v = id.slice(5);
     if (act === 'off') v = v === 'sky' ? 'space' : 'sky';
     document.querySelector(`[data-view="${v}"]`)?.click();
-    return true;
+    return set(act !== 'off');
   }
   const b = $(id);
   if (!b || b.disabled) return false;
@@ -124,14 +145,22 @@ function apply({ id, act }) {
     const active = b.classList.contains('active');
     if (act === 'off') { if (active && id !== 'earth-view') $('earth-view').click(); }
     else if (!active) b.click();
-    return true;
+    return set(act !== 'off');
   }
+  const pressed = () => (id === 'replay-toggle' ? document.body.classList.contains('replaying')
+    : (b.getAttribute('aria-pressed') ?? b.getAttribute('aria-expanded')) === 'true');
   const attr = b.getAttribute('aria-pressed') ?? b.getAttribute('aria-expanded');
   let cur = attr == null ? null : attr === 'true';
   if (id === 'replay-toggle') cur = document.body.classList.contains('replaying');
-  if (cur == null) { if (act !== 'off') b.click(); return true; }
+  if (cur == null) { if (act !== 'off') b.click(); return set(act !== 'off'); }
   const want = act === 'toggle' ? !cur : act === 'on';
   if (want !== cur) b.click();
+  set(pressed()); // 按完再讀一次按鈕（有些按鈕在某些畫面按了不會變）
+  // 彩虹：說明在哪個方向，或為什麼現在看不到（太陽太高、晚上）
+  if (id === 'rainbow-toggle' && want) {
+    const note = window.kolob?.rainbowNote();
+    if (note) setTimeout(() => toast(`🎤 ${note}`, 'ok', 6000), 0);
+  }
   return true;
 }
 
@@ -346,7 +375,7 @@ function handle(alternatives) {
     if (!cmds.length) continue;
     const done = cmds.filter(apply);
     const verb = { on: '開', off: '關', toggle: '切換' };
-    toast(`🎤 ${alt}　→　${done.map((c) => `${c.name}${ONCE.has(c.id) && c.act === 'toggle' ? '' : verb[c.act]}`).join('、') || '按鈕不能用'}`, done.length ? 'ok' : 'err');
+    toast(`🎤 ${alt}　→　${done.map((c) => `${c.name}${ONCE.has(c.id) && c.act === 'toggle' ? '' : verb[c.state ?? c.act]}`).join('、') || '按鈕不能用'}`, done.length ? 'ok' : 'err');
     return;
   }
   if (speaking()) return;

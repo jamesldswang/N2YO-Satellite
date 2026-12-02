@@ -22,6 +22,7 @@ import { Meteors, ImpactFlashes, activeShowers, raDecDir } from './meteors.js';
 import { COMETS, cometPosition, cometActivity, tailLengthAu, CometVisual } from './comets.js';
 import { PLANETS, planetPosition } from './planets.js';
 import { Storm } from './storm.js';
+import { SkyFx } from './sky-fx.js';
 import { StormAudio } from './storm-audio.js';
 import { Geomag, Aurora, dipoleAxes, DIPOLE_NORTH, magLatitude, ovalMidnightLat, OVAL_LAT0, OVAL_PER_KP } from './geomag.js';
 import { LunarView, LUNAR_INFO } from './lunar.js';
@@ -977,6 +978,8 @@ function updateHint() {
   }
   const extra = auroraHintText?.();
   if (extra) text = `${extra}・${text}`;
+  const bow = view === 'sky' && !otherView() ? rainbowNote() : null;
+  if (bow) text = `${bow}・${text}`;
   // 跑馬燈：文字放在內層 span 捲動；只換文字不重設動畫，速度依字數（約每秒 4 個字）
   const hint = $('hint');
   let mq = hint.firstElementChild;
@@ -1030,6 +1033,38 @@ const lookDir = new THREE.Vector3(), lookTarget = new THREE.Vector3();
 function aimSky() {
   skyDirection(lookAz, lookEl, lookDir);
   camera.lookAt(lookTarget.copy(camera.position).add(lookDir));
+}
+
+// 音控「東北」「西」…：仰望時（地球、月球、行星都可以）視線在 SKY_TURN_MS 內轉到那個方位，走最短的方向；
+// 本來看太高（> 60°）時順便降到起始仰角，不然看天頂時分不出方位。拖曳、點天體名稱會中斷。
+const SKY_TURN_MS = 1200;
+const DIR_NAMES = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+let skyTurn = null;
+const dirName = (az) => DIR_NAMES[Math.round((((az % 360) + 360) % 360) / 45) % 8];
+// 視線在 SKY_TURN_MS 內轉到方位 az、仰角 el（el 省略：維持目前的，太高時降到起始仰角）
+function turnTo(az, el) {
+  const t = skyOn() ? skyView : null;
+  if (t) t.track = null;
+  const fromAz = t ? t.lookAz : lookAz, fromEl = t ? t.lookEl : lookEl;
+  skyTurn = {
+    t, fromAz, dAz: ((az - fromAz + 540) % 360) - 180,
+    fromEl, toEl: el ?? (fromEl > 60 ? HOME_LOOK_EL : fromEl), t0: performance.now(),
+  };
+}
+function faceDir(az) {
+  if (view !== 'sky') return null;
+  turnTo(az);
+  return `面向${dirName(az)}方（方位 ${az}°）`;
+}
+function applyTurn() {
+  const tr = skyTurn;
+  if (!tr) return;
+  if (view !== 'sky' || Boolean(tr.t) !== skyOn() || drag || tr.t?.drag || tr.t?.track) { skyTurn = null; return; }
+  const k = Math.min(1, (performance.now() - tr.t0) / SKY_TURN_MS);
+  const e = 1 - (1 - k) ** 3;
+  const az = (tr.fromAz + tr.dAz * e + 360) % 360, el = tr.fromEl + (tr.toEl - tr.fromEl) * e;
+  if (tr.t) { tr.t.lookAz = az; tr.t.lookEl = el; } else { lookAz = az; lookEl = el; }
+  if (k >= 1) skyTurn = null;
 }
 
 // HTML labels
@@ -2083,6 +2118,45 @@ function setStormOn(on, fromClick = false) {
 }
 $('storm-toggle').addEventListener('click', () => setStormOn(!stormOn, true));
 
+// 白雲、霧氣、彩虹（sky-fx.js）：地球仰望的天氣效果，各自一個開關，記在 localStorage，網址 ?skyclouds=1、?fog=1、?rainbow=1。
+// 在太空俯瞰按會自動切到仰望。彩虹畫在反日點周圍 42° 的真實位置；打開時視線轉過去
+const skyFx = new SkyFx();
+scene.add(skyFx.group);
+const SKY_FX = {
+  clouds: { btn: 'skyclouds-toggle', key: 'skyclouds-enabled', param: 'skyclouds' },
+  fog: { btn: 'fog-toggle', key: 'fog-enabled', param: 'fog' },
+  rainbow: { btn: 'rainbow-toggle', key: 'rainbow-enabled', param: 'rainbow' },
+};
+function setSkyFx(kind, on, fromClick = false) {
+  skyFx.on[kind] = on;
+  $(SKY_FX[kind].btn).setAttribute('aria-pressed', String(on));
+  saveToggle(SKY_FX[kind].key, on);
+  if (on && fromClick && !otherView() && view === 'space') setView('sky');
+  if (on && fromClick && kind === 'rainbow' && view === 'sky' && !otherView()) lookAtRainbow();
+  updateHint();
+}
+for (const kind of Object.keys(SKY_FX)) $(SKY_FX[kind].btn).addEventListener('click', () => setSkyFx(kind, !skyFx.on[kind], true));
+// 反日點的方位，和太陽仰角（度）；彩虹頂端的仰角 = 42° − 太陽仰角
+function antisolar() {
+  const s = earthUniforms.sunDir.value;
+  const el = Math.asin(THREE.MathUtils.clamp(s.dot(up), -1, 1)) / DEG;
+  const az = (Math.atan2(-s.dot(east), -s.dot(north)) / DEG + 360) % 360;
+  return { az, sunEl: el };
+}
+function lookAtRainbow() {
+  const { az, sunEl } = antisolar();
+  if (SkyFx.rainbowVisible(sunEl)) turnTo(az, Math.max(8, (42 - sunEl) * 0.5));
+}
+// 彩虹看不到時的原因（提示列、音控提示用）
+function rainbowNote() {
+  if (!skyFx.on.rainbow) return null;
+  const { az, sunEl } = antisolar();
+  if (SkyFx.rainbowVisible(sunEl)) return `彩虹在太陽正對面的${dirName(az)}方（以反日點為中心、半徑 42°；太陽仰角 ${sunEl.toFixed(0)}°，彩虹頂端仰角約 ${(42 - sunEl).toFixed(0)}°）`;
+  return sunEl <= 0
+    ? '彩虹：現在太陽在地平線下，沒有陽光就沒有彩虹（加速模擬到早上或傍晚再看）'
+    : `彩虹：現在太陽仰角 ${sunEl.toFixed(0)}°，彩虹在地平線下看不到（太陽低於 42° 才看得到：早上或傍晚）`;
+}
+
 // 彗星：哈雷、恩克、海爾－波普（comets.js，近似軌道根數），太陽系畫面有軌道線，地球畫面畫在星空上的真實方向。
 // 彗尾背向太陽、長度依離太陽的距離（示意，有放大）。預設關，記在 localStorage，網址 ?comets=1
 const COMETS_KEY = 'comets-enabled';
@@ -2956,6 +3030,7 @@ function frame() {
     sunMoon.update(ms, earthUniforms.sunDir.value, camera, canvas.clientHeight, view === 'sky');
   }
   if (skyOn()) {
+    applyTurn();
     skyView.update(ms);
     renderConstellations();
     renderSkyMarks();
@@ -2997,7 +3072,7 @@ function frame() {
     applyTilt();
     taiwanTiles?.update();
     photoTiles?.update();
-  } else aimSky();
+  } else { applyTurn(); aimSky(); }
   weather.update(view === 'space' && !hiddenByEarth(up.clone().multiplyScalar(1.001)));
   clouds.setForecast(ms, Boolean(sim)); // 每幀更新外推時間，高倍速時雲才會連續移動
   renderAltitude();
@@ -3021,6 +3096,7 @@ function frame() {
     on: stormOn && view === 'sky', camera, up, east, north, sunEl: skySunEl,
     width: canvas.clientWidth * renderer.getPixelRatio(), height: canvas.clientHeight * renderer.getPixelRatio(),
   });
+  skyFx.update({ sky: view === 'sky', camera, up, east, north, sunDir: earthUniforms.sunDir.value, sunEl: skySunEl });
   updateComets(ms);
   updateLabels();
   renderConstellations();
@@ -3170,6 +3246,11 @@ async function start() {
   let stormStart = params.get('storm') === '1';
   try { stormStart ||= localStorage.getItem(STORM_KEY) === '1'; } catch { /* optional */ }
   if (stormStart) setStormOn(true);
+  for (const [kind, f] of Object.entries(SKY_FX)) {
+    let on = params.get(f.param) === '1';
+    try { on ||= localStorage.getItem(f.key) === '1'; } catch { /* optional */ }
+    if (on) setSkyFx(kind, true);
+  }
   const siteParam = params.get('site');
   if (EARTH_SITES[siteParam]) { setSite(siteParam); if (!auroraOn) setAuroraOn(true); syncSky(); }
   let cometsStart = params.get('comets') === '1';
@@ -3197,4 +3278,4 @@ start().catch((err) => {
 });
 
 // 給 voice.js（音控）用的功能
-window.kolob = { goHome, simStep };
+window.kolob = { goHome, simStep, faceDir, rainbowNote };
