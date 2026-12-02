@@ -2296,6 +2296,19 @@ function setToolbarOpen(open) {
 $('settings-toggle').addEventListener('click', () => setToolbarOpen($('bar').classList.contains('collapsed')));
 try { if (localStorage.getItem(TOOLBAR_KEY) === '1') setToolbarOpen(true); } catch { /* optional */ }
 
+// 側欄可以捲動，資料浮出框（.pop）是 position: fixed：位置跟著那一列，列捲出側欄時不顯示
+const popRows = [...document.querySelectorAll('#bar-tools .starlink')];
+function placePops() {
+  const box = $('bar-tools').getBoundingClientRect();
+  for (const row of popRows) {
+    const r = row.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
+    row.style.setProperty('--pop-y', `${y}px`);
+    row.classList.toggle('scrolled-out', y < box.top || y > box.bottom);
+  }
+}
+for (const type of ['mouseover', 'focusin', 'scroll']) $('bar-tools').addEventListener(type, placePops, { passive: true });
+addEventListener('resize', placePops);
+
 // 背景音樂：YouTube 嵌入播放器，按「♪ 音樂」才載入、自動循環播放（瀏覽器不允許沒按過就自動播有聲音的影片，所以不記開關）。
 // 播放器放在畫面最下面的小條（#music-box），預設收起只剩標題列，按 ▴ 展開影片；關掉就移除 iframe。
 // 各畫面的背景音樂：按「太陽系」播〈Hie to Kolob〉、按「月球」播〈月光奏鳴曲〉、按「地球」播〈舒曼共振 地球的心跳〉，離開那個畫面就關掉（自己按「♪ 音樂」開的不關）

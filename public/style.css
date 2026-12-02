@@ -99,7 +99,7 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 .bar {
   position: fixed; top: 12px; left: 12px; z-index: 6;
   display: flex; flex-direction: column; gap: 10px;
-  width: 248px;
+  width: 248px; max-height: calc(100vh - 24px); /* 不超過螢幕的高，裡面的 #bar-tools 用滾輪捲動 */
   padding: 10px 12px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -114,7 +114,8 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 .bar.collapsed:not(:hover) { padding: 6px; }
 .bar.collapsed:not(:hover) h1,
 .bar.collapsed:not(:hover) #clock { display: none; }
-#bar-tools { display: flex; flex-direction: column; gap: 12px; }
+#bar-tools { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; margin-right: -8px; padding-right: 8px; }
 .bar.collapsed #bar-tools { display: none; }
 .group { display: flex; flex-direction: column; gap: 6px; }
 .group h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted); text-transform: uppercase;
@@ -144,7 +145,8 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 .starlink:has(> .pop:not([hidden]):not(:empty))::after,
 .starlink:has(#weather-info:not([hidden]))::after { content: '›'; color: var(--muted); font-size: 16px; line-height: 1; }
 .pop {
-  display: none; position: absolute; z-index: 30; left: calc(100% + 24px); top: 50%; transform: translateY(-50%);
+  /* fixed：側欄會捲動，absolute 會被捲動區切掉；--pop-y 是那一列的中央（app.js placePops） */
+  display: none; position: fixed; z-index: 30; left: calc(12px + 248px + 12px); top: var(--pop-y, 50%); transform: translateY(-50%);
   width: max-content; max-width: 380px; padding: 7px 11px;
   background: rgba(15, 20, 32, .97); border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .45); pointer-events: none;
@@ -181,7 +183,7 @@ body.skyview #solar-labels, body.skyview #lunar-labels { display: none; }
 #sim-rate { min-width: 3.2em; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* 側欄展開時，左下角的高度、提示往右讓開 */
 body:has(.bar:not(.collapsed)) #hint, body:has(.bar:not(.collapsed)) #altitude { left: calc(12px + 248px + 12px); }
-@media (max-height: 760px) { .bar:not(.collapsed) { max-height: calc(100vh - 24px); overflow-y: auto; } }
+.starlink.scrolled-out > .pop { visibility: hidden; } /* 那一列已經捲出側欄 */
 
 #panel {
   position: fixed; top: 12px; right: 12px; bottom: 12px;

@@ -4,6 +4,10 @@
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const $ = (id) => document.getElementById(id);
 
+// 設定列捲動的說法：「設定上捲」「設定往上捲」「側欄向上捲動」「設定滾輪上」…（比單獨的「設定」「向上捲動」長，會先比到）
+const panelScroll = (d) => ['設定', '設定列', '設定欄', '設定列表', '側欄', '選單', '齒輪'].flatMap((p) =>
+  [`${d}捲`, `往${d}捲`, `向${d}捲`, `${d}滾`, `往${d}滾`, `向${d}滾`, `滾輪${d}`, `滾輪往${d}`, `滾輪向${d}`, `捲${d}`, `往${d}`, `向${d}`].map((s) => p + s));
+
 // [目標, 說法…]。比對時長的說法先比（「衛星雲圖」不會被當成「衛星」），也收錄常見的同音誤認
 const TARGETS = [
   ['settings-toggle', '齒輪', '設定', '選單', '側欄', '尺輪', '持輪', '次輪', '齒論', '吃論', '赤輪'],
@@ -42,10 +46,14 @@ const TARGETS = [
   ['sim-toggle', '加速模擬', '模擬'],
   ['faster', '加速', '變快', '快一點', '快點', '加快', '再快', 'speedup', 'quickly', 'quikly', 'faster', 'quick'],
   ['slower', '減速', '變慢', '慢一點', '慢點', '放慢', '再慢', 'slowdown', 'slowly', 'sloly', 'slower', 'slow'],
-  ['zoom-in', '放大', '拉近', '靠近', '近一點', 'zoomin', 'roomin', 'zoomon', '祖母in'],
-  ['wheel-up', '滾輪上', '滾輪往上', '滾輪向上', '滾論上', '滾倫上', '滾動上', '滾動往上', '往上滾', '向上滾', '滾上'],
-  ['wheel-down', '滾輪下', '滾輪往下', '滾輪向下', '滾論下', '滾倫下', '滾動下', '滾動往下', '往下滾', '向下滾', '滾下'],
-  ['zoom-out', '縮小', '拉遠', '遠一點', 'zoomout', 'roomout', '祖母out'],
+  ['zoom-in', '放大', '變大', '拉近', '靠近', '近一點', 'zoomin', 'roomin', 'zoomon', '祖母in'],
+  ['wheel-up', '滾輪上', '滾輪往上', '滾輪向上', '滾論上', '滾倫上', '滾動上', '滾動往上', '往上滾', '向上滾', '滾上',
+    '向上捲動', '往上捲動', '向上捲', '往上捲', '捲動向上', '捲動往上', '像上捲動', '向上轉動', '向上滾動'],
+  ['wheel-down', '滾輪下', '滾輪往下', '滾輪向下', '滾論下', '滾倫下', '滾動下', '滾動往下', '往下滾', '向下滾', '滾下',
+    '向下捲動', '往下捲動', '向下捲', '往下捲', '捲動向下', '捲動往下', '像下捲動', '向下轉動', '向下滾動'],
+  ['panel-up', ...panelScroll('上')],
+  ['panel-down', ...panelScroll('下')],
+  ['zoom-out', '縮小', '變小', '拉遠', '遠一點', 'zoomout', 'roomout', '祖母out'],
   ['home', '回家 My Home', 'gobackmyhome', 'gobackhome', 'gobacktomyhome', 'myhome', 'mayhome', 'gohome', 'home', '回家', '回到家', '我的家', '回我家', '回家吧'],
   ['voice', '音控', '聲控', '語音'],
   ['read-hint', '念跑馬燈', '唸跑馬燈', '讀跑馬燈', '念出跑馬燈', '唸出跑馬燈', '朗讀跑馬燈', '念說明', '唸說明'],
@@ -67,11 +75,11 @@ const TARGETS = [
 const ALIASES = TARGETS.flatMap(([id, ...names]) => names.map((n) => [n, id, names[0]])).sort((a, b) => b[0].length - a[0].length);
 const SCENES = ['earth-view', 'lunar-toggle', 'solar-toggle'];
 // 動作，不是開關（只說名稱就執行，提示不加「切換」）
-const ONCE = new Set(['shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush',
+const ONCE = new Set(['shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'panel-up', 'panel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush',
   'dir:0', 'dir:45', 'dir:90', 'dir:135', 'dir:180', 'dir:225', 'dir:270', 'dir:315']);
 
 // 辨識結果偶爾是簡體字
-const SIMP = { 滚: '滾', 变: '變', 减: '減', 开: '開', 关: '關', 链: '鏈', 齿: '齒', 轮: '輪', 云: '雲', 图: '圖', 转: '轉', 闪: '閃', 电: '電', 极: '極', 银: '銀',
+const SIMP = { 滚: '滾', 卷: '捲', 栏: '欄', 选: '選', 变: '變', 减: '減', 开: '開', 关: '關', 链: '鏈', 齿: '齒', 轮: '輪', 云: '雲', 图: '圖', 转: '轉', 闪: '閃', 电: '電', 极: '極', 银: '銀',
   设: '設', 单: '單', 乐: '樂', 纬: '緯', 线: '線', 标: '標', 卫: '衛', 阳: '陽', 视: '視', 拟: '擬', 轨: '軌', 边: '邊', 层: '層',
   风: '風', 温: '溫', 气: '氣', 显: '顯', 启: '啟', 闭: '閉', 进: '進', 乌: '烏', 场: '場', 经: '經', 观: '觀', 动: '動', 掉: '掉',
   范: '範', 盘: '盤', 罗: '羅', 览: '覽', 号: '號', 声: '聲', 控: '控', 语: '語', 统: '統', 华: '華', 慧: '慧', 会: '會', 东: '東', 雾: '霧' };
@@ -119,6 +127,13 @@ function apply(c) {
   if (id === 'zoom-in' || id === 'zoom-out') { zoom(id === 'zoom-in' ? -1 : 1); return true; }
   // 滾輪上／下：像滑鼠滾輪轉 3 格（比「放大／縮小」小一點）；滾輪往上 = 拉近
   if (id === 'wheel-up' || id === 'wheel-down') { zoom(id === 'wheel-up' ? -1 : 1, 3, 100); return true; }
+  // 設定上捲／下捲：左側設定列像滑鼠滾輪轉 3 格（合成的滾輪事件不會真的捲動，所以直接捲）；收起時先展開
+  if (id === 'panel-up' || id === 'panel-down') {
+    setTextOn(true);
+    if ($('bar').classList.contains('collapsed')) $('settings-toggle').click();
+    $('bar-tools').scrollBy({ top: id === 'panel-up' ? -300 : 300, behavior: 'smooth' });
+    return true;
+  }
   if (id === 'home') return Boolean(window.kolob?.goHome());
   if (id.startsWith('dir:')) {
     const r = window.kolob?.faceDir(Number(id.slice(4)));
