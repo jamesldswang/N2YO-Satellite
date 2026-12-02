@@ -23,6 +23,7 @@ import { COMETS, cometPosition, cometActivity, tailLengthAu, CometVisual } from 
 import { PLANETS, planetPosition } from './planets.js';
 import { Storm } from './storm.js';
 import { SkyFx } from './sky-fx.js';
+import { FlyClouds } from './fly-clouds.js';
 import { StormAudio } from './storm-audio.js';
 import { Geomag, Aurora, dipoleAxes, DIPOLE_NORTH, magLatitude, ovalMidnightLat, OVAL_LAT0, OVAL_PER_KP } from './geomag.js';
 import { LunarView, LUNAR_INFO } from './lunar.js';
@@ -863,11 +864,10 @@ let savedSpacePos = null;
 const compassLabels = [];
 let taiwanLabel;
 let homeLabel, homePos; // 使用者的家（/api/config 的 home）
-const HOME_FLY_MS = 6000; // 點水滴圖標時慢慢拉近到家（一般 flyTo 是 1.2 秒）
 
 // 鏡頭飛到 dir 方向（地心往外）正上方 altKm，朝正下方看；約 1.2 秒。拖曳或滾輪會中斷。
 let camFly = null;
-function flyTo(dir, altKm, dur = 1200) {
+function flyTo(dir, altKm, dur = 1200, onArrive = null) {
   if (solarOn()) setSolar(false);
   if (lunarOn()) setLunar(false);
   if (view !== 'space') setView('space');
@@ -875,7 +875,7 @@ function flyTo(dir, altKm, dur = 1200) {
   camFly = {
     from: from.clone().normalize(), to: dir.clone().normalize(),
     fromAlt: Math.max(from.length() - 1, 1e-6), toAlt: altKm / EARTH_KM,
-    t0: performance.now(), dur,
+    t0: performance.now(), dur, onArrive,
   };
   tilt = heading = 0;
   controls.enableDamping = false; // 清掉拖曳的慣性，不然到了之後還會滑一下
@@ -884,12 +884,17 @@ const flyQ = new THREE.Quaternion(), flyQk = new THREE.Quaternion();
 function applyFly() {
   if (!camFly) return;
   const k = Math.min(1, (performance.now() - camFly.t0) / camFly.dur);
-  const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+  // 回家的飛行用比較平均的速度，穿過雲層那段才不會一閃而過
+  const e = camFly.dur === GO_HOME_FLY_MS ? k * k * (3 - 2 * k) : k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
   flyQ.setFromUnitVectors(camFly.from, camFly.to);
   flyQk.identity().slerp(flyQ, e);
   const la = Math.log(camFly.fromAlt), lb = Math.log(camFly.toAlt);
   camera.position.copy(camFly.from).applyQuaternion(flyQk).setLength(1 + Math.exp(la + (lb - la) * e));
-  if (k >= 1) endFly();
+  if (k >= 1) {
+    const { onArrive } = camFly;
+    endFly();
+    onArrive?.();
+  }
 }
 function endFly() {
   if (!camFly) return;
@@ -899,7 +904,7 @@ function endFly() {
 canvas.addEventListener('pointerdown', endFly);
 canvas.addEventListener('wheel', endFly, { passive: true });
 
-// 音控「My Home／Go home／回家／home」：從任何畫面回到地球、停止自轉、打開地標和邊框，
+// 側欄「地標」和音控「My Home／Go home／回家／home」：從任何畫面回到地球、停止自轉、打開地標和邊框，
 // 慢慢（GO_HOME_FLY_MS）飛到家上空最低高度（看得到房子的航照）
 const GO_HOME_FLY_MS = 10000;
 function goHome() {
@@ -908,9 +913,12 @@ function goHome() {
   if (spin) setSpin(false); // 自轉時鏡頭會一直繞著轉，飛不到家
   if (!landmarksOn) setLandmarks(true);
   if (!bordersOn) setBorders(true);
-  flyTo(homePos, CLOSE_MIN_KM, GO_HOME_FLY_MS);
+  flyTo(homePos, CLOSE_MIN_KM, GO_HOME_FLY_MS, () => { if (spin) setSpin(false); }); // 飛的途中又開了自轉，到了也關掉
   return true;
 }
+// 已經在家上空（或正在飛過去）
+const atHome = () => !otherView() && view === 'space' && homePos != null
+  && (camFly ? camFly.dur === GO_HOME_FLY_MS : camera.position.distanceTo(homePos) * EARTH_KM < 1);
 
 function homeSpace() {
   endFly();
@@ -1772,7 +1780,10 @@ function setLandmarks(on) {
   $('landmarks-toggle').setAttribute('aria-pressed', String(on));
   saveToggle(LANDMARKS_KEY, on);
 }
-$('landmarks-toggle').addEventListener('click', () => setLandmarks(!landmarksOn));
+// 按「地標」= 音控的 My Home；已經在家時再按才關掉圖標。音控「地標開／關」（合成的點擊）只開關圖標
+$('landmarks-toggle').addEventListener('click', (e) => {
+  if (!e.isTrusted || (landmarksOn && atHome()) || !goHome()) setLandmarks(!landmarksOn);
+});
 // 地名：「台灣」和 My Home 的文字（水滴圖標由「地標」控制）
 const PLACE_NAMES_KEY = 'place-names-enabled';
 function setPlaceNames(on) {
@@ -2122,6 +2133,8 @@ $('storm-toggle').addEventListener('click', () => setStormOn(!stormOn, true));
 // 在太空俯瞰按會自動切到仰望。彩虹畫在反日點周圍 42° 的真實位置；打開時視線轉過去
 const skyFx = new SkyFx();
 scene.add(skyFx.group);
+const flyClouds = new FlyClouds(); // 飛回家途中穿過雲層
+scene.add(flyClouds.mesh);
 const SKY_FX = {
   clouds: { btn: 'skyclouds-toggle', key: 'skyclouds-enabled', param: 'skyclouds' },
   fog: { btn: 'fog-toggle', key: 'fog-enabled', param: 'fog' },
@@ -3109,6 +3122,7 @@ function frame() {
     on: stormOn && view === 'sky', camera, up, east, north, sunEl: skySunEl,
     width: canvas.clientWidth * renderer.getPixelRatio(), height: canvas.clientHeight * renderer.getPixelRatio(),
   });
+  flyClouds.update({ on: view === 'space' && camFly?.dur === GO_HOME_FLY_MS, camera, home: homePos, sunDir: earthUniforms.sunDir.value, earthKm: EARTH_KM });
   skyFx.update({ sky: view === 'sky', camera, up, east, north, sunDir: earthUniforms.sunDir.value, sunEl: skySunEl });
   updateComets(ms);
   updateLabels();
@@ -3198,9 +3212,9 @@ async function start() {
   if (config.home) {
     homeLabel = makeLabel('place home', config.home.name);
     homePos = geoToVec(config.home.lat, config.home.lng, 0);
-    // 點水滴圖標：飛到家上空最低高度（看得到房子的航照）
+    // 點水滴圖標 = 音控的 My Home（停止自轉、飛到家上空）
     homeLabel.title = '飛到家上空';
-    homeLabel.addEventListener('click', () => flyTo(homePos, CLOSE_MIN_KM, HOME_FLY_MS));
+    homeLabel.addEventListener('click', goHome);
   }
   for (const [text, az] of [['北', 0], ['東', 90], ['南', 180], ['西', 270]]) {
     compassLabels.push({
