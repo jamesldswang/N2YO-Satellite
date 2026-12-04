@@ -6,6 +6,7 @@
 // - 軌道線：用現在的位置速度算克卜勒橢圓（只考慮月球重力，畫一圈的形狀；實際軌道會被地球、太陽慢慢拉歪）。
 // 場景座標：1 = 月球半徑（1737.4 km）；黃道 x → +X、黃道北極 → +Y、黃道 y → −Z（同 solar-system.js）。
 import * as THREE from 'three';
+import { L } from './i18n.js';
 import { makeStarSky, ECLIPTIC_TILT } from './starfield.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { moonAxes, stateAt, keplerOrbit, MOON_KM } from './lunar-math.js';
@@ -27,16 +28,21 @@ const OBLIQUITY = 84381.448 / 3600 * DEG;
 const COLORS = { '-85': 0xffb347, '-155': 0x6ee7a8, '-152': 0xff8fb1, '-192': 0x8fc0ff, '-193': 0xc6a0ff };
 // 追蹤清單滑鼠停留時的簡介（格式同 sat-info.js 的 satInfo()）；zh = 中文名稱（有的才寫，hover 時另起一行註明）
 export const LUNAR_INFO = {
-  '-85': { title: 'LRO（Lunar Reconnaissance Orbiter）', zh: '月球勘測軌道器', kind: 'NASA・月球測繪', norad: 35315,
-    text: 'NASA 在 2009 年發射，用高解析度相機拍遍整個月面、量地形和溫度，阿波羅登陸點留下的足跡和儀器就是它拍到的。繞月球南北極的低軌道，約 2 小時一圈。', facts: ['2009 年發射', '繞極軌道'] },
-  '-155': { title: 'Danuri（KPLO）', zh: '達努里號（韓國探路者月球軌道器）', kind: '韓國 KARI・月球探測', norad: 53365,
-    text: '南韓第一個月球探測器，2022 年發射、年底進入月球軌道。帶著 NASA 的 ShadowCam，專門拍月球兩極永遠照不到太陽的隕石坑底部，找可能藏著的水冰。', facts: ['2022 年發射', '繞極軌道'] },
+  '-85': { title: L('LRO（Lunar Reconnaissance Orbiter）', 'LRO (Lunar Reconnaissance Orbiter)'), zh: '月球勘測軌道器', kind: 'NASA・月球測繪', norad: 35315,
+    text: 'NASA 在 2009 年發射，用高解析度相機拍遍整個月面、量地形和溫度，阿波羅登陸點留下的足跡和儀器就是它拍到的。繞月球南北極的低軌道，約 2 小時一圈。', facts: ['2009 年發射', '繞極軌道'],
+    kindEn: 'NASA · lunar mapping', textEn: 'Launched by NASA in 2009, it has mapped the whole Moon with high-resolution cameras and measured its topography and temperature; it even photographed the Apollo landing sites with their tracks and instruments. Low polar orbit, about 2 hours per revolution.', factsEn: ['Launched 2009', 'Polar orbit'] },
+  '-155': { title: L('Danuri（KPLO）', 'Danuri (KPLO)'), zh: '達努里號（韓國探路者月球軌道器）', kind: '韓國 KARI・月球探測', norad: 53365,
+    text: '南韓第一個月球探測器，2022 年發射、年底進入月球軌道。帶著 NASA 的 ShadowCam，專門拍月球兩極永遠照不到太陽的隕石坑底部，找可能藏著的水冰。', facts: ['2022 年發射', '繞極軌道'],
+    kindEn: 'Korea KARI · lunar exploration', textEn: "South Korea's first lunar probe, launched in 2022 and in lunar orbit by year's end. It carries NASA's ShadowCam, imaging permanently shadowed crater floors at the poles in search of water ice.", factsEn: ['Launched 2022', 'Polar orbit'] },
   '-152': { title: 'Chandrayaan-2 Orbiter', zh: '月船 2 號軌道器', kind: '印度 ISRO・月球探測', norad: 44441,
-    text: '印度 2019 年發射的月球軌道器（同行的維克拉姆登陸器著陸失敗，軌道器一直正常運作），繪製月面地圖、分析表面成分，也幫 2023 年月船 3 號的登陸轉傳訊號。', facts: ['2019 年發射', '繞極軌道'] },
-  '-192': { title: 'ARTEMIS P1（原 THEMIS-B）', kind: 'NASA・太空物理', norad: 30581,
-    text: '原本是 2007 年發射、研究極光的 THEMIS 衛星之一，2011 年改道送到月球軌道，量測太陽風和月球的交互作用。名字和 NASA 的阿提米絲登月計畫無關。很扁的橢圓軌道，約一天一圈。', facts: ['2007 年發射', '2011 年起繞月'] },
-  '-193': { title: 'ARTEMIS P2（原 THEMIS-C）', kind: 'NASA・太空物理', norad: 30582,
-    text: '和 P1 一起從 THEMIS 改道到月球的雙胞胎，兩顆在不同位置同時量測，分得出太陽風在月球附近怎麼變化。很扁的橢圓軌道，約一天一圈。', facts: ['2007 年發射', '2011 年起繞月'] },
+    text: '印度 2019 年發射的月球軌道器（同行的維克拉姆登陸器著陸失敗，軌道器一直正常運作），繪製月面地圖、分析表面成分，也幫 2023 年月船 3 號的登陸轉傳訊號。', facts: ['2019 年發射', '繞極軌道'],
+    kindEn: 'India ISRO · lunar exploration', textEn: "India's lunar orbiter launched in 2019 (its Vikram lander crashed, but the orbiter works fine). It maps the surface and its composition, and relayed signals for Chandrayaan-3's 2023 landing.", factsEn: ['Launched 2019', 'Polar orbit'] },
+  '-192': { title: L('ARTEMIS P1（原 THEMIS-B）', 'ARTEMIS P1 (formerly THEMIS-B)'), kind: 'NASA・太空物理', norad: 30581,
+    text: '原本是 2007 年發射、研究極光的 THEMIS 衛星之一，2011 年改道送到月球軌道，量測太陽風和月球的交互作用。名字和 NASA 的阿提米絲登月計畫無關。很扁的橢圓軌道，約一天一圈。', facts: ['2007 年發射', '2011 年起繞月'],
+    kindEn: 'NASA · space physics', textEn: 'Originally one of the THEMIS aurora satellites launched in 2007, redirected to lunar orbit in 2011 to measure how the solar wind interacts with the Moon. Unrelated to the Artemis landing program. A very elongated orbit, about one day per revolution.', factsEn: ['Launched 2007', 'Orbiting the Moon since 2011'] },
+  '-193': { title: L('ARTEMIS P2（原 THEMIS-C）', 'ARTEMIS P2 (formerly THEMIS-C)'), kind: 'NASA・太空物理', norad: 30582,
+    text: '和 P1 一起從 THEMIS 改道到月球的雙胞胎，兩顆在不同位置同時量測，分得出太陽風在月球附近怎麼變化。很扁的橢圓軌道，約一天一圈。', facts: ['2007 年發射', '2011 年起繞月'],
+    kindEn: 'NASA · space physics', textEn: "P1's twin, also redirected from THEMIS. Measuring at two places at once shows how the solar wind changes around the Moon. A very elongated orbit, about one day per revolution.", factsEn: ['Launched 2007', 'Orbiting the Moon since 2011'] },
 };
 
 const toScene = (v, out) => out.set(v[0] / MOON_KM, v[2] / MOON_KM, -v[1] / MOON_KM);
@@ -154,8 +160,8 @@ export class LunarView {
     this.labelsEl.id = 'lunar-labels';
     this.labelsEl.hidden = true;
     document.getElementById('labels').after(this.labelsEl);
-    this.earthLabel = this.makeLabel('地球', 'earth');
-    this.sunLabel = this.makeLabel('太陽 Sun', 'sun');
+    this.earthLabel = this.makeLabel(L('地球', 'Earth'), 'earth');
+    this.sunLabel = this.makeLabel(L('太陽 Sun', 'Sun'), 'sun');
 
     const dot = dotTexture();
     this.showOrbits = true; // app.js「軌道」開關：繞月衛星的軌道線
@@ -244,8 +250,8 @@ export class LunarView {
     const b = this.days.get(dayStr(blockOf(ms)))?.bodies?.find((x) => x.id === id);
     if (!b) return null;
     const date = (t) => new Date(t).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
-    if (b.until && ms >= b.until - 10 * 60e3) return { name: b.name, error: `JPL 星曆只到 ${date(b.until)}`, past: true };
-    if (b.from && ms <= b.from + 10 * 60e3) return { name: b.name, error: `JPL 星曆從 ${date(b.from)} 開始` };
+    if (b.until && ms >= b.until - 10 * 60e3) return { name: b.name, error: L(`JPL 星曆只到 ${date(b.until)}`, `JPL ephemeris ends ${date(b.until)}`), past: true };
+    if (b.from && ms <= b.from + 10 * 60e3) return { name: b.name, error: L(`JPL 星曆從 ${date(b.from)} 開始`, `JPL ephemeris starts ${date(b.from)}`) };
     return b.error ? { name: b.name, error: b.error } : null;
   }
 
@@ -278,7 +284,7 @@ export class LunarView {
     if (ms - block > BLOCK_MS / 2) this.ensureDay(dayStr(block + BLOCK_MS)); else this.ensureDay(dayStr(block - BLOCK_MS));
 
     const d = this.days.get(today);
-    this.status = d === 'loading' || !d ? '月球星曆下載中…（NASA JPL Horizons）' : d.error ? `月球星曆載入失敗：${d.error}` : '';
+    this.status = d === 'loading' || !d ? L('月球星曆下載中…（NASA JPL Horizons）', 'Downloading lunar ephemerides… (NASA JPL Horizons)') : d.error ? `${L('月球星曆載入失敗：', 'Lunar ephemerides failed: ')}${d.error}` : '';
 
     // 月球方向
     const ax = moonAxes(ms);
@@ -501,7 +507,7 @@ export class LunarView {
     const eDist = this.camera.position.distanceTo(this.earthPos);
     const ePx = (EARTH_R * this.earth.scale.x) / (eDist * pxScale);
     const km = Math.round(this.earthPos.length() * MOON_KM / 1000) * 1000;
-    const eText = `地球 Earth ${km.toLocaleString()} km`;
+    const eText = `${L('地球 Earth', 'Earth')} ${km.toLocaleString()} km`;
     if (this.earthLabel.textContent !== eText) this.earthLabel.textContent = eText;
     this.place(this.earthLabel, this.earthPos, ePx * 0.7 + 4, this.earth.visible && !this.hiddenByMoon(this.earthPos));
     this.place(this.sunLabel, this.sun.position, 18, this.sun.visible && !this.hiddenByMoon(this.sun.position));
@@ -532,7 +538,7 @@ export class LunarView {
     return [...this.sats.values()].filter((sat) => !this.hidden.has(sat.id)).map((sat) => ({
       id: sat.id, name: sat.name || LUNAR_INFO[sat.id].title, color: `#${sat.color.toString(16).padStart(6, '0')}`,
       shown: sat.shown, alt: sat.alt, period: sat.period, speed: sat.speed, seesEarth: sat.seesEarth,
-      error: sat.shown ? '' : (this.bodyError(sat.id, ms)?.error || '載入中…'),
+      error: sat.shown ? '' : (this.bodyError(sat.id, ms)?.error || L('載入中…', 'Loading…')),
     })).sort((a, b) => (a.shown ? a.alt : Infinity) - (b.shown ? b.alt : Infinity));
   }
 

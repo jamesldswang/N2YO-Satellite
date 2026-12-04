@@ -2,6 +2,7 @@
 // 資料：伺服器的 /api/starlink（CelesTrak 的 TLE，伺服器端快取）。
 // 計算：starlink-worker.js 定期算出位置和速度，這裡每一幀外插，並標出在台灣地平線上的。
 import * as THREE from 'three';
+import { L } from './i18n.js';
 import { makeSatModel, setModelLit } from './models.js';
 
 // 近距離的 3D 模型：離鏡頭最近的 MODEL_MAX 顆。真實大小（翼展約 30 m）在幾十公里外就不到 1 像素，
@@ -66,7 +67,7 @@ export class StarlinkLayer {
     if (this.points) { this.points.visible = true; return; }
     if (this.loading) return;
     this.loading = true;
-    this.status = '下載星鏈資料中…';
+    this.status = L('下載星鏈資料中…', 'Downloading Starlink data…');
     try {
       const res = await fetch('/api/starlink');
       if (!res.ok) {
@@ -74,17 +75,17 @@ export class StarlinkLayer {
         throw new Error(body.error || `HTTP ${res.status}`);
       }
       const text = await res.text();
-      this.status = '計算中…';
+      this.status = L('計算中…', 'Computing…');
       this.worker = new Worker('starlink-worker.js');
       this.worker.onmessage = (e) => this.onMessage(e.data);
       this.worker.onerror = (e) => {
         e.preventDefault();
-        this.status = '星鏈計算失敗（需要網路載入 satellite.js）';
+        this.status = L('星鏈計算失敗（需要網路載入 satellite.js）', 'Starlink computation failed (needs internet to load satellite.js)');
         this.busy = false;
       };
       this.worker.postMessage({ type: 'load', text });
     } catch (err) {
-      this.status = `星鏈：${err.message}`;
+      this.status = `${L('星鏈：', 'Starlink: ')}${err.message}`;
     } finally {
       this.loading = false;
     }

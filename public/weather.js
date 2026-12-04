@@ -3,6 +3,7 @@
 // 越大越粗越長；顏色從箭尾往箭頭漸亮，還有一道光沿著箭頭方向流動。
 // 點和箭頭都固定畫面像素大小（每幀依鏡頭到台灣的距離換算），拉遠時不會糊成一團就淡出。
 import * as THREE from 'three';
+import { L } from './i18n.js';
 
 const EARTH_KM = 6371;
 const REFRESH_MS = 5 * 60e3;   // 測站每 10 分鐘更新，伺服器快取 3 分鐘
@@ -81,7 +82,7 @@ export class WeatherLayer {
   }
 
   async load() {
-    if (!this.stations.length) this.status = '測站資料下載中…';
+    if (!this.stations.length) this.status = L('測站資料下載中…', 'Downloading station data…');
     try {
       const res = await fetch('/api/weather');
       const data = await res.json();
@@ -91,7 +92,7 @@ export class WeatherLayer {
       this.status = '';
       if (wasLive) this.display(this.live);
     } catch (err) {
-      if (!this.stations.length) this.status = `測站資料讀取失敗：${err.message}`;
+      if (!this.stations.length) this.status = `${L('測站資料讀取失敗：', 'Station data failed: ')}${err.message}`;
     }
   }
 

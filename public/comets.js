@@ -13,11 +13,14 @@ const K = 0.01720209895; // 高斯引力常數（AU^1.5／天），平均運動 
 // q 近日距（AU）、e 離心率、i 傾角、node 升交點黃經、peri 近日點幅角（度）、T 過近日點（UTC）
 export const COMETS = [
   { id: 'halley', name: '哈雷彗星', en: '1P/Halley', q: 0.5871, e: 0.96714, i: 162.26, node: 58.42, peri: 111.33, T: Date.UTC(1986, 1, 9, 11),
-    text: '最有名的週期彗星，約 76 年回來一次，上次 1986 年，下次 2061 年。現在在海王星軌道附近，正往回走。' },
+    text: '最有名的週期彗星，約 76 年回來一次，上次 1986 年，下次 2061 年。現在在海王星軌道附近，正往回走。',
+    nameEn: "Halley's Comet", textEn: 'The most famous periodic comet, returning about every 76 years: last in 1986, next in 2061. It is now near the orbit of Neptune, on its way back.' },
   { id: 'encke', name: '恩克彗星', en: '2P/Encke', q: 0.3360, e: 0.8483, i: 11.78, node: 334.57, peri: 186.54, T: Date.UTC(2023, 9, 22, 12),
-    text: '週期最短的彗星之一，約 3.3 年繞太陽一圈，近日點在水星軌道內。11 月的金牛座流星雨就是它留下的碎屑。' },
+    text: '週期最短的彗星之一，約 3.3 年繞太陽一圈，近日點在水星軌道內。11 月的金牛座流星雨就是它留下的碎屑。',
+    nameEn: 'Comet Encke', textEn: "One of the shortest-period comets, orbiting the Sun every 3.3 years with perihelion inside Mercury's orbit. November's Taurid meteors are its debris." },
   { id: 'halebopp', name: '海爾－波普彗星', en: 'C/1995 O1 Hale-Bopp', q: 0.9141, e: 0.99509, i: 89.43, node: 282.47, peri: 130.59, T: Date.UTC(1997, 3, 1, 3),
-    text: '1997 年的「世紀大彗星」，肉眼可見長達 18 個月，週期約 2500 年。現在已經在比冥王星還遠的地方。' },
+    text: '1997 年的「世紀大彗星」，肉眼可見長達 18 個月，週期約 2500 年。現在已經在比冥王星還遠的地方。',
+    nameEn: 'Comet Hale-Bopp', textEn: 'The "Great Comet" of 1997, visible to the naked eye for 18 months, with a period of about 2,500 years. It is now farther out than Pluto.' },
 ];
 
 function kepler(e, M) {

@@ -75,6 +75,56 @@ export const CONST_TEXT = {
   Dra: '天龍座：繞著北極星蜿蜒。約 4800 年前古埃及時代的北極星是天龍座的右樞。',
 };
 
+// 英文模式：黃道星座 [sign, traits, text]、其他星座簡介
+export const ZODIAC_EN = {
+  Ari: ['Aries', 'passionate, brave, energetic, direct; sometimes impatient and impulsive',
+    'The ram with the golden fleece of Greek myth. Its brightest star is Hamal.'],
+  Tau: ['Taurus', 'steady, practical, patient, loves comfort; sometimes stubborn',
+    "Zeus in the form of a white bull. The bull's eye is orange-red Aldebaran; on its shoulder is the naked-eye Pleiades (Seven Sisters) cluster."],
+  Gem: ['Gemini', 'clever, curious, eloquent, versatile; sometimes fickle',
+    'The twins Castor and Pollux, whose heads are the two bright stars side by side. Best in the winter night sky.'],
+  Cnc: ['Cancer', 'home-loving, caring, affectionate, protective; sometimes oversensitive',
+    'The crab crushed by Heracles. Its stars are faint; in the middle is the Beehive Cluster (M44), visible to the naked eye from dark sites.'],
+  Leo: ['Leo', 'confident, generous, a natural leader, warm; sometimes proud',
+    "The Nemean lion slain by Heracles. Its head looks like a backward question mark, its heart is Regulus. A spring constellation; the Leonid meteor shower peaks in November."],
+  Vir: ['Virgo', 'attentive, hard-working, perfectionist, analytical; sometimes critical',
+    'The harvest goddess holding an ear of wheat, the blue-white star Spica. The largest zodiac constellation, home to thousands of galaxies (the Virgo Cluster).'],
+  Lib: ['Libra', 'graceful, fair, seeks harmony, sociable; sometimes indecisive',
+    "The scales of the goddess of justice, the only zodiac sign that isn't a person or animal. In ancient times it was the scorpion's claws."],
+  Sco: ['Scorpio', 'focused, mysterious, strong-willed, loyal; sometimes possessive',
+    "The scorpion that killed Orion, so the two are never in the sky together. Its heart is the red supergiant Antares. The most striking constellation in the southern summer sky."],
+  Sgr: ['Sagittarius', 'optimistic, freedom-loving, adventurous, frank; sometimes careless',
+    'The archer centaur, containing the Teapot asterism. The center of the Milky Way lies in this direction, where the Milky Way is brightest.'],
+  Cap: ['Capricorn', 'grounded, responsible, persistent, goal-driven; sometimes too serious',
+    'The sea-goat, half goat and half fish: legend says the god Pan jumped into a river mid-transformation. Its faint stars form a big triangle.'],
+  Aqr: ['Aquarius', 'independent, inventive, idealistic, humanitarian; sometimes aloof',
+    "Ganymede, the youth who poured wine for the gods. The Eta Aquariid meteor shower in May is debris from Halley's Comet."],
+  Psc: ['Pisces', 'romantic, gentle, compassionate, imaginative; sometimes escapist',
+    'Aphrodite and her son turned into two fish tied together with a cord to escape a monster. The March equinox point now lies in Pisces.'],
+};
+
+export const CONST_TEXT_EN = {
+  Ori: "The emblem of the winter sky: Orion the hunter. His belt is a row of three stars; the red supergiant Betelgeuse is at upper left, blue-white Rigel at lower right; in his sword is the naked-eye Orion Nebula.",
+  UMa: "The Big Dipper forms the bear's back and tail. Extend the line through the two stars at the lip of the bowl about 5 times to reach Polaris.",
+  UMi: "The tip of the little bear's tail is Polaris, almost exactly at Earth's north celestial pole, so it stays due north all night. From Taiwan it is about 23°–25° high (equal to the latitude).",
+  Cas: 'Queen Cassiopeia: five bright stars in a W (or M). She and the Big Dipper sit on opposite sides of Polaris, and both help you find it.',
+  Cyg: "The swan with outstretched wings, also called the Northern Cross. Deneb at its tail, Vega in Lyra and Altair in Aquila make the Summer Triangle.",
+  Lyr: "Orpheus's lyre. Its brightest star Vega is the fifth brightest in the sky and part of the Summer Triangle.",
+  Aql: "Zeus's eagle. Its brightest star Altair faces Vega across the Milky Way (the cowherd and the weaver girl of Chinese legend); part of the Summer Triangle.",
+  Cru: 'The Southern Cross, the smallest constellation, shown on several southern flags. From Taiwan it is visible low in the south on spring and summer evenings (best from Kenting).',
+  CMa: "The hunter's big dog. Sirius in its mouth is the brightest star in the night sky, only 8.6 light-years away.",
+  CMi: "The hunter's little dog. Procyon, Sirius and Betelgeuse form the Winter Triangle.",
+  Cen: 'Centaurus: Alpha Centauri is the nearest star system to the Sun, about 4.4 light-years away; Proxima Centauri is here too. Only the northern half is visible from Taiwan.',
+  Car: 'Carina: Canopus is the second brightest star in the sky, seen near the southern horizon from Taiwan in winter; legend says seeing it brings long life.',
+  Per: "The hero Perseus holding Medusa's head (Algol, an eclipsing variable that dims). The Perseids in mid-August are one of the three major meteor showers.",
+  And: 'Princess Andromeda. Beside her is the most distant object visible to the naked eye: the Andromeda Galaxy (M31), about 2.5 million light-years away.',
+  Peg: 'Pegasus the winged horse; his body is the Great Square, a signpost of the autumn sky.',
+  Boo: "Boötes: orange Arcturus is the brightest star in the northern sky. Follow the arc of the Big Dipper's handle to find it.",
+  Aur: 'Auriga: Capella, the sixth brightest star, is the yellow star near the zenith on winter evenings.',
+  Oph: 'Ophiuchus, the healer holding a serpent. The Sun passes through it each year from 11/29 to 12/17, so astronomically the ecliptic crosses 13 constellations, though astrology ignores this one.',
+  Dra: 'Draco winds around Polaris. About 4,800 years ago, in ancient Egypt, the pole star was Thuban in Draco.',
+};
+
 let data = null;
 let loading = null;
 let on = false;

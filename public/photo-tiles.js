@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { L } from './i18n.js';
 
 // 台灣航照（內政部國土測繪中心 NLSC 正射影像 PHOTO2，WMTS GoogleMapsCompatible，256 px JPEG）。
 // 拉近到每個螢幕像素小於約 20 m（比 Sentinel-2 細）時才出現，畫在 TaiwanTiles 上面，
@@ -8,7 +9,7 @@ import * as THREE from 'three';
 
 const EARTH_KM = 6371;
 const URL = (z, x, y) => `https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/${z}/${y}/${x}`;
-export const PHOTO_CREDIT = '航照：內政部國土測繪中心（政府資料開放授權條款第 1 版）';
+export const PHOTO_CREDIT = L('航照：內政部國土測繪中心（政府資料開放授權條款第 1 版）', 'Aerial photos: NLSC, Ministry of the Interior (Open Government Data License v1)');
 export const PHOTO_CREDIT_URL = 'https://maps.nlsc.gov.tw/';
 const MIN_Z = 13, MAX_Z = 19, PX = 256;
 const SEG = 8;

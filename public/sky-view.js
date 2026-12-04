@@ -6,6 +6,7 @@
 // - 有大氣的（火星、金星）白天天空變亮、星星消失；金星被厚雲包住，地面看不到星空。
 // 場景座標同太陽系示意：黃道 x → +X、黃道北 → +Y、黃道 y → −Z；鏡頭在原點。
 import * as THREE from 'three';
+import { L } from './i18n.js';
 import { PLANETS, planetPosition } from './planets.js';
 import { moonEcliptic } from './sun-moon.js';
 import { makeStarSky, setSkyBrightness, ECLIPTIC_TILT } from './starfield.js';
@@ -170,13 +171,13 @@ export class SkyView {
     document.getElementById('labels').after(this.labelsEl);
     for (const it of this.items) {
       const b = BODIES[it.id];
-      it.label = this.makeLabel(`${b.name} ${b.en}`, it.id === 'sun' ? 'sun' : it.id === 'earth' ? 'earth' : '');
+      it.label = this.makeLabel(L(`${b.name} ${b.en}`, b.en), it.id === 'sun' ? 'sun' : it.id === 'earth' ? 'earth' : '');
       // 點名稱：對準並放大到看得到圓面（行星的相位、土星環）
       it.label.classList.add('clickable');
-      it.label.title = '點一下對準並放大';
+      it.label.title = L('點一下對準並放大', 'Click to aim and zoom in');
       it.label.addEventListener('click', () => this.zoomTo(it.id));
     }
-    this.compass = [['北', 0], ['東', 90], ['南', 180], ['西', 270]].map(([t, az]) => ({ az, el: this.makeLabel(t, 'compass') }));
+    this.compass = [[L('北', 'N'), 0], [L('東', 'E'), 90], [L('南', 'S'), 180], [L('西', 'W'), 270]].map(([t, az]) => ({ az, el: this.makeLabel(t, 'compass') }));
 
     // 拖曳轉視線、滾輪縮放
     this.drag = null;

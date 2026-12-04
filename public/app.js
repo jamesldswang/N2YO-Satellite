@@ -9,12 +9,14 @@ import { StarlinkLayer } from './starlink.js';
 import { CloudLayer, FORECAST_MAX_HOURS } from './clouds.js';
 import { WeatherLayer } from './weather.js';
 import { makeStarSky, setSkyBrightness, setMilkyWay } from './starfield.js';
-import { setConstellations, updateConstellations, constellationLabels, CONST_TEXT } from './constellations.js';
+import { setConstellations, updateConstellations, constellationLabels, CONST_TEXT, CONST_TEXT_EN, ZODIAC_EN } from './constellations.js';
 import { SkyView, SITES } from './sky-view.js';
 import { BODIES } from './bodies.js';
 import { satInfo, CATALOG, initialName } from './sat-info.js';
 import { makeTail, setTailPoints, disposeTail, tailResolution, TAIL_POINTS } from './tail.js';
 import { SunMoon, phaseName } from './sun-moon.js';
+const phaseNameEn = (e) => (e < 12 || e > 348 ? 'New moon' : e < 80 ? 'Waxing crescent' : e < 100 ? 'First quarter' : e < 168 ? 'Waxing gibbous'
+  : e < 192 ? 'Full moon' : e < 260 ? 'Waning gibbous' : e < 280 ? 'Last quarter' : 'Waning crescent');
 import { TaiwanTiles } from './taiwan-tiles.js';
 import { PhotoTiles, PHOTO_CREDIT, PHOTO_CREDIT_URL } from './photo-tiles.js';
 import { SolarSystem } from './solar-system.js';
@@ -27,6 +29,7 @@ import { FlyClouds } from './fly-clouds.js';
 import { StormAudio } from './storm-audio.js';
 import { Geomag, Aurora, dipoleAxes, DIPOLE_NORTH, magLatitude, ovalMidnightLat, OVAL_LAT0, OVAL_PER_KP } from './geomag.js';
 import { LunarView, LUNAR_INFO } from './lunar.js';
+import { L, isEn, applyStatic, wireLangButtons } from './i18n.js';
 
 const sgp4 = window.satellite;
 
@@ -68,6 +71,9 @@ function clockMs() {
 }
 
 const $ = (id) => document.getElementById(id);
+// 顯示語言（i18n.js）：先把 index.html 的固定文字換掉，再接上側欄的語言按鈕
+applyStatic();
+wireLangButtons();
 const canvas = $('scene');
 const labelsEl = $('labels');
 
@@ -405,7 +411,7 @@ async function loadPositions(s, now) {
       s.row.name.title = `${s.name}（NORAD ${s.id}）`;
     }
     if (data.transactions != null) {
-      $('quota').textContent = `N2YO 位置查詢：最近 60 分鐘 ${data.transactions} / 1000 次`;
+      $('quota').textContent = L(`N2YO 位置查詢：最近 60 分鐘 ${data.transactions} / 1000 次`, `N2YO position queries: ${data.transactions} / 1000 in the last 60 min`);
     }
   } catch (err) {
     s.error = err.message;
@@ -610,7 +616,7 @@ function updatePath(s, nowMs) {
   pos.needsUpdate = col.needsUpdate = true;
 }
 
-const COMPASS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+const COMPASS = isEn ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] : ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
 const compassName = (az) => COMPASS[Math.round(az / 45) % 8];
 
 function makeRow(s) {
@@ -629,7 +635,7 @@ function makeRow(s) {
   remove.className = 'remove';
   remove.type = 'button';
   remove.textContent = '×';
-  remove.setAttribute('aria-label', '移除');
+  remove.setAttribute('aria-label', L('移除', 'Remove'));
   remove.addEventListener('click', (e) => { e.stopPropagation(); removeSat(s); });
   const sub = document.createElement('span');
   sub.className = 'sub';
@@ -669,7 +675,7 @@ function showInfoTip(info, rowEl) {
   }
   const zh = document.createElement('div');
   zh.className = 'tip-zh';
-  zh.textContent = info.zh ? `中文名稱：${info.zh}` : '';
+  zh.textContent = info.zh ? L(`中文名稱：${info.zh}`, `Chinese name: ${info.zh}`) : '';
   zh.hidden = !info.zh;
   const text = document.createElement('p');
   text.textContent = info.text;
@@ -697,19 +703,19 @@ function refreshList() {
       elev.textContent = `${e >= 0 ? '+' : '−'}${Math.abs(e).toFixed(1)}°`;
       elev.classList.toggle('up', e > 0);
       const detail = s.id === selectedId ? ` · ${lat.toFixed(2)}°, ${lng.toFixed(2)}°` : '';
-      sub.textContent = `高度 ${Math.round(alt).toLocaleString()} km · 方位 ${az.toFixed(0)}° ${compassName(az)}${detail}`;
+      sub.textContent = `${L('高度', 'Alt')} ${Math.round(alt).toLocaleString()} km · ${L('方位', 'Az')} ${az.toFixed(0)}° ${compassName(az)}${detail}`;
     } else {
       elev.textContent = '';
       elev.classList.remove('up');
-      sub.textContent = sim ? '沒有軌道資料（TLE），無法模擬'
-        : s.error ? s.error : s.samples.length ? '資料已過期，等待更新' : '載入中…';
+      sub.textContent = sim ? L('沒有軌道資料（TLE），無法模擬', 'No orbit data (TLE), cannot simulate')
+        : s.error ? s.error : s.samples.length ? L('資料已過期，等待更新', 'Data expired, waiting for update') : L('載入中…', 'Loading…');
     }
     sub.classList.toggle('err', !s.state && Boolean(s.error));
   });
 }
 
 function renderCount() {
-  $('count').textContent = `${sats.size} / ${MAX_SATS}，依仰角排序`;
+  $('count').textContent = `${sats.size} / ${MAX_SATS}${L('，依仰角排序', ', sorted by elevation')}`;
 }
 
 function select(id) {
@@ -756,7 +762,7 @@ let menuItems = [], menuIndex = -1;
 function addSat(id) {
   if (lunarOn()) {
     if (typeof id !== 'string' || !lunar.hidden.has(id)) {
-      addInput.setCustomValidity(lunar.hidden.size ? '請從清單選一顆繞月衛星' : '五顆繞月衛星都已在清單上');
+      addInput.setCustomValidity(lunar.hidden.size ? L('請從清單選一顆繞月衛星', 'Pick a lunar orbiter from the list') : L('五顆繞月衛星都已在清單上', 'All five lunar orbiters are already listed'));
       addInput.reportValidity();
       return false;
     }
@@ -765,7 +771,7 @@ function addSat(id) {
     return true;
   }
   if (!Number.isInteger(id) || id <= 0 || sats.has(id) || sats.size >= MAX_SATS) {
-    addInput.setCustomValidity(sats.has(id) ? '已在清單中' : sats.size >= MAX_SATS ? `最多 ${MAX_SATS} 顆` : '請輸入 NORAD 編號，或從清單選一顆');
+    addInput.setCustomValidity(sats.has(id) ? L('已在清單中', 'Already in the list') : sats.size >= MAX_SATS ? L(`最多 ${MAX_SATS} 顆`, `At most ${MAX_SATS}`) : L('請輸入 NORAD 編號，或從清單選一顆', 'Enter a NORAD number or pick one from the list'));
     addInput.reportValidity();
     return false;
   }
@@ -803,8 +809,8 @@ function renderAddMenu() {
   if (!rows.length) {
     const li = document.createElement('li');
     li.className = 'menu-empty';
-    li.textContent = lunarOn() ? (lunar.hidden.size ? '沒有符合的繞月衛星' : '五顆繞月衛星都已在清單上')
-      : /^\d+$/.test(q) ? `清單裡沒有，按「加入」直接追蹤 ${q}` : '沒有符合的衛星';
+    li.textContent = lunarOn() ? (lunar.hidden.size ? L('沒有符合的繞月衛星', 'No matching lunar orbiter') : L('五顆繞月衛星都已在清單上', 'All five lunar orbiters are already listed'))
+      : /^\d+$/.test(q) ? L(`清單裡沒有，按「加入」直接追蹤 ${q}`, `Not in the list; press "Add" to track ${q}`) : L('沒有符合的衛星', 'No matching satellite');
     rows.push(li);
   }
   addMenu.replaceChildren(...rows);
@@ -958,31 +964,37 @@ function setView(next) {
 }
 
 // 太陽系、仰望畫面的貼圖和星表出處（CC BY 4.0 要標示）
-const TEX_CREDIT = '貼圖：Solar System Scope（CC BY 4.0）、冥王星 NASA／New Horizons；星空：耶魯亮星星表、銀河 ESO/S. Brunier（CC BY 4.0）';
+const TEX_CREDIT = L('貼圖：Solar System Scope（CC BY 4.0）、冥王星 NASA／New Horizons；星空：耶魯亮星星表、銀河 ESO/S. Brunier（CC BY 4.0）', 'Textures: Solar System Scope (CC BY 4.0), Pluto NASA/New Horizons; stars: Yale Bright Star Catalogue, Milky Way ESO/S. Brunier (CC BY 4.0)');
 function updateHint() {
-  let text = '拖曳移動・右鍵（或 Shift＋左鍵）拖曳斜看・按住滾輪拖曳平移畫面・滾輪縮放・彩色直線連接台灣與地平線上的衛星・點選清單可標示軌道・銀河：ESO/S. Brunier（CC BY 4.0）';
+  let text = L('拖曳移動・右鍵（或 Shift＋左鍵）拖曳斜看・按住滾輪拖曳平移畫面・滾輪縮放・彩色直線連接台灣與地平線上的衛星・點選清單可標示軌道・銀河：ESO/S. Brunier（CC BY 4.0）',
+    'Drag to rotate · right-drag (or Shift+drag) to tilt · middle-drag to pan · wheel to zoom · colored lines link Taiwan to satellites above the horizon · click the list to highlight an orbit · Milky Way: ESO/S. Brunier (CC BY 4.0)');
   if (skyOn()) {
     const b = BODIES[skyView.body], i = skyView.info;
-    const ns = (v, p, n) => `${v >= 0 ? p : n} ${Math.abs(v).toFixed(1)}°`;
-    const sunTxt = i.sun ? `太陽仰角 ${i.sun.el >= 0 ? '+' : '−'}${Math.abs(i.sun.el).toFixed(1)}°（${i.sun.el > 0 ? '白天' : '夜晚'}）` : '';
-    text = [`從${b.name}的${i.place ?? ''}（${ns(i.lat ?? 0, '北緯', '南緯')}、${ns((((i.lon ?? 0) + 180) % 360) - 180, '東經', '西經')}）仰望`, sunTxt,
-      SITES[skyView.body].cloudy ? '金星被厚厚的硫酸雲包住，地面看不到太陽和星空' : '',
-      SITES[skyView.body].gas ? '氣體行星沒有地面，這是站在雲頂' : '',
-      '拖曳轉動視線・滾輪縮放・點天體名稱對準放大（看得到相位、土星環）・天體在真實方向和真實視大小（太小時放大到幾像素）', TEX_CREDIT].filter(Boolean).join('・');
+    const ns = isEn ? (v, p, n) => `${Math.abs(v).toFixed(1)}°${v >= 0 ? p : n}` : (v, p, n) => `${v >= 0 ? p : n} ${Math.abs(v).toFixed(1)}°`;
+    const sunTxt = i.sun ? `${L('太陽仰角', 'Sun elevation')} ${i.sun.el >= 0 ? '+' : '−'}${Math.abs(i.sun.el).toFixed(1)}°（${i.sun.el > 0 ? L('白天', 'day') : L('夜晚', 'night')}）` : '';
+    const where = `${ns(i.lat ?? 0, L('北緯', 'N'), L('南緯', 'S'))}${L('、', ', ')}${ns((((i.lon ?? 0) + 180) % 360) - 180, L('東經', 'E'), L('西經', 'W'))}`;
+    text = [isEn ? `Looking up from ${b.en} (${where})` : `從${b.name}的${i.place ?? ''}（${where}）仰望`, sunTxt,
+      SITES[skyView.body].cloudy ? L('金星被厚厚的硫酸雲包住，地面看不到太陽和星空', 'Venus is wrapped in thick sulfuric-acid clouds: no Sun or stars from the ground') : '',
+      SITES[skyView.body].gas ? L('氣體行星沒有地面，這是站在雲頂', 'Gas giants have no ground: this is the cloud top') : '',
+      L('拖曳轉動視線・滾輪縮放・點天體名稱對準放大（看得到相位、土星環）・天體在真實方向和真實視大小（太小時放大到幾像素）', 'Drag to look around · wheel to zoom · click a name to zoom in on it (phases, Saturn\'s rings) · bodies at true direction and apparent size (enlarged to a few pixels when tiny)'), TEX_CREDIT].filter(Boolean).join('・');
   } else if (lunarOn()) {
-    text = `月球視角：拖曳旋轉・右鍵或按住滾輪拖曳平移・滾輪往游標處縮放（旋轉中心跟著移過去，雙擊回到月球中心）・月球、衛星、地球都是真實位置和大小（NASA JPL Horizons 星曆；月球貼圖 Solar System Scope／NASA LRO，CC BY 4.0）・${spin ? '自轉：星空固定，看得到月球和地球自轉' : '鏡頭跟著月球轉（按「自轉」看月球和地球自轉）'}`;
+    text = isEn
+      ? `Moon view: drag to rotate · right- or middle-drag to pan · wheel zooms toward the cursor (double-click to re-center) · Moon, orbiters and Earth at true positions and sizes (NASA JPL Horizons; Moon texture Solar System Scope / NASA LRO, CC BY 4.0) · ${spin ? 'Rotation: stars fixed, Moon and Earth rotate' : 'Camera follows the Moon (press "Rotation" to see the Moon and Earth spin)'}`
+      : `月球視角：拖曳旋轉・右鍵或按住滾輪拖曳平移・滾輪往游標處縮放（旋轉中心跟著移過去，雙擊回到月球中心）・月球、衛星、地球都是真實位置和大小（NASA JPL Horizons 星曆；月球貼圖 Solar System Scope／NASA LRO，CC BY 4.0）・${spin ? '自轉：星空固定，看得到月球和地球自轉' : '鏡頭跟著月球轉（按「自轉」看月球和地球自轉）'}`;
     const ms = clockMs();
     const extra = lunar.allPast(ms)
-      ? [lunar.status, '模擬時間已超過所有繞月衛星的 JPL 星曆預報，按「回到即時」回到現在'].filter(Boolean)
+      ? [lunar.status, L('模擬時間已超過所有繞月衛星的 JPL 星曆預報，按「回到即時」回到現在', 'Simulated time is past all JPL ephemerides of the lunar orbiters; press "Back to live"')].filter(Boolean)
       : [lunar.status, ...lunar.missing(ms)].filter(Boolean);
     if (extra.length) text += `・${extra.join('・')}`;
   } else if (solarOn()) {
-    text = '太陽系示意：拖曳旋轉・右鍵或按住滾輪拖曳平移・滾輪縮放・方向是真的；距離開根號縮放、大小放大（不是真實比例）・' + TEX_CREDIT;
+    text = L('太陽系示意：拖曳旋轉・右鍵或按住滾輪拖曳平移・滾輪縮放・方向是真的；距離開根號縮放、大小放大（不是真實比例）・', 'Solar system sketch: drag to rotate · right- or middle-drag to pan · wheel to zoom · directions are real; distances square-rooted, sizes enlarged (not to scale) · ') + TEX_CREDIT;
   } else if (view === 'sky') {
     const known = [...sats.values()].filter((s) => s.state);
     text = known.length && !known.some((s) => s.state.el > 0)
-      ? `目前清單中沒有衛星在${observer.name}的地平線上`
-      : `拖曳轉動視線・滾輪縮放・${horizonOn ? '黃色圓為地平線' : '地平線已關'}${altAzOn ? '，淺色圓為仰角 30°、60°，斜線是每 45° 的方位' : ''}・點選清單可對準衛星`;
+      ? L(`目前清單中沒有衛星在${observer.name}的地平線上`, `No tracked satellite is above the horizon of ${observer.name}`)
+      : isEn
+        ? `Drag to look around · wheel to zoom · ${horizonOn ? 'yellow circle = horizon' : 'horizon off'}${altAzOn ? '; faint circles = 30°, 60° elevation, lines every 45° azimuth' : ''} · click the list to aim at a satellite`
+        : `拖曳轉動視線・滾輪縮放・${horizonOn ? '黃色圓為地平線' : '地平線已關'}${altAzOn ? '，淺色圓為仰角 30°、60°，斜線是每 45° 的方位' : ''}・點選清單可對準衛星`;
   }
   const extra = auroraHintText?.();
   if (extra) text = `${extra}・${text}`;
@@ -1046,7 +1058,7 @@ function aimSky() {
 // 音控「東北」「西」…：仰望時（地球、月球、行星都可以）視線在 SKY_TURN_MS 內轉到那個方位，走最短的方向；
 // 本來看太高（> 60°）時順便降到起始仰角，不然看天頂時分不出方位。拖曳、點天體名稱會中斷。
 const SKY_TURN_MS = 1200;
-const DIR_NAMES = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+const DIR_NAMES = isEn ? ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'] : ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
 let skyTurn = null;
 const dirName = (az) => DIR_NAMES[Math.round((((az % 360) + 360) % 360) / 45) % 8];
 // 視線在 SKY_TURN_MS 內轉到方位 az、仰角 el（el 省略：維持目前的，太高時降到起始仰角）
@@ -1062,7 +1074,7 @@ function turnTo(az, el) {
 function faceDir(az) {
   if (view !== 'sky') return null;
   turnTo(az);
-  return `面向${dirName(az)}方（方位 ${az}°）`;
+  return L(`面向${dirName(az)}方（方位 ${az}°）`, `Facing ${dirName(az)} (azimuth ${az}°)`);
 }
 function applyTurn() {
   const tr = skyTurn;
@@ -1154,7 +1166,7 @@ const sliderFor = (speed) => String(Math.round(Math.log10(speed) * stepsPerDecad
 function setSimMax(max) {
   const cur = sim ? sim.speed : speedFromSlider();
   simMaxSpeed = max;
-  simSpeed.setAttribute('aria-label', `模擬倍速（對數刻度，1–${max.toLocaleString()} 倍）`);
+  simSpeed.setAttribute('aria-label', L(`模擬倍速（對數刻度，1–${max.toLocaleString()} 倍）`, `Simulation speed (log scale, 1–${max.toLocaleString()}×)`));
   simSpeed.value = sliderFor(Math.min(cur, max));
   if (sim && !replay && sim.speed > max) setSim(max);
 }
@@ -1162,7 +1174,7 @@ function setSimMax(max) {
 function setSim(speed, atMs) {
   sim = speed == null ? null : { fromSim: atMs ?? clockMs(), fromReal: Date.now(), speed };
   const on = Boolean(sim);
-  simToggle.textContent = on ? '回到即時' : '加速模擬';
+  simToggle.textContent = on ? L('回到即時', 'Back to live') : L('加速模擬', 'Simulate');
   simToggle.setAttribute('aria-pressed', String(on));
   simSpeed.hidden = simRate.hidden = !on;
   simRate.textContent = `${(sim ? sim.speed : speedFromSlider()).toLocaleString()}×`;
@@ -1173,25 +1185,25 @@ function setSim(speed, atMs) {
 // 音控「加速／quickly／speed up」「減速／slowly／slow down」：倍速 ×2 或 ÷2（滑桿跟著動）。
 // 即時模式下加速 = 開加速模擬（用滑桿的倍速）；放慢到 1 倍以下 = 回到即時。回傳結果文字給音控提示
 function simStep(factor) {
-  if (replay) return '回放中，請用回放列調倍速';
+  if (replay) return L('回放中，請用回放列調倍速', 'Replaying: use the replay bar to change speed');
   if (!sim) {
-    if (factor < 1) return '已經是即時';
+    if (factor < 1) return L('已經是即時', 'Already live');
     setSim(speedFromSlider());
-    return `加速模擬 ${sim.speed.toLocaleString()}×`;
+    return `${L('加速模擬', 'Simulation')} ${sim.speed.toLocaleString()}×`;
   }
   const next = sim.speed * factor;
-  if (next < 1) { setSim(null); return '回到即時'; }
+  if (next < 1) { setSim(null); return L('回到即時', 'Back to live'); }
   simSpeed.value = sliderFor(Math.min(simMaxSpeed, next));
   setSim(speedFromSlider());
   return `${sim.speed.toLocaleString()}×`;
 }
 // 音控「加速100」：直接設成那個倍速（不足 1 倍算 1，超過上限就用上限）
 function simSet(speed) {
-  if (replay) return '回放中，請用回放列調倍速';
+  if (replay) return L('回放中，請用回放列調倍速', 'Replaying: use the replay bar to change speed');
   const v = Math.min(simMaxSpeed, Math.max(1, speed));
   simSpeed.value = sliderFor(v);
   setSim(v);
-  return `加速模擬 ${v.toLocaleString()}×${speed > v ? '（上限）' : ''}`;
+  return `${L('加速模擬', 'Simulation')} ${v.toLocaleString()}×${speed > v ? L('（上限）', ' (max)') : ''}`;
 }
 simToggle.addEventListener('click', () => setSim(sim ? null : speedFromSlider()));
 simSpeed.addEventListener('input', () => { if (sim) setSim(speedFromSlider()); });
@@ -1218,7 +1230,7 @@ passWorker.onmessage = (e) => {
 passWorker.onerror = (e) => {
   e.preventDefault();
   passBusy = false;
-  passError = '過境預報計算失敗（需要網路載入 satellite.js）';
+  passError = L('過境預報計算失敗（需要網路載入 satellite.js）', 'Pass prediction failed (needs internet to load satellite.js)');
   passKey = '';
   renderPasses();
 };
@@ -1240,11 +1252,11 @@ function updatePasses() {
   renderPasses();
 }
 
-const passDate = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric' });
-const passWeekday = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', weekday: 'short' });
+const passDate = new Intl.DateTimeFormat(L('zh-TW', 'en-US'), { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric' });
+const passWeekday = new Intl.DateTimeFormat(L('zh-TW', 'en-US'), { timeZone: 'Asia/Taipei', weekday: 'short' });
 const taipeiDay = (ms) => Math.floor((ms + 8 * 3600e3) / 864e5); // Taiwan has no DST
 function dayHeading(ms, now) {
-  const rel = ['今天', '明天', '後天'][taipeiDay(ms) - taipeiDay(now)] || '';
+  const rel = (isEn ? ['Today', 'Tomorrow', ''] : ['今天', '明天', '後天'])[taipeiDay(ms) - taipeiDay(now)] || '';
   return `${rel} ${passDate.format(ms)} ${passWeekday.format(ms)}`.trim();
 }
 const passTime = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -1298,14 +1310,15 @@ function renderPasses() {
   passKey = key;
 
   $('pass-status').textContent = passError
-    || (passBusy && !passResults.length ? '計算中…'
-      : `共 ${items.length} 次${visibleOnly ? '肉眼可見的' : ''}過境${noTle ? `（${noTle} 顆還沒有軌道資料）` : ''}`);
+    || (passBusy && !passResults.length ? L('計算中…', 'Computing…')
+      : isEn ? `${items.length} ${visibleOnly ? 'naked-eye ' : ''}passes${noTle ? ` (${noTle} without orbit data yet)` : ''}`
+        : `共 ${items.length} 次${visibleOnly ? '肉眼可見的' : ''}過境${noTle ? `（${noTle} 顆還沒有軌道資料）` : ''}`);
 
   const list = $('passes');
   list.replaceChildren();
   for (const { s, r } of geo) {
-    const row = passRow(s, 'geo', `仰角 ${r.el.toFixed(0)}°`);
-    row.sub.textContent = `同步衛星，一直在天上 · 方位 ${r.az.toFixed(0)}° ${compassName(r.az)}`;
+    const row = passRow(s, 'geo', `${L('仰角', 'El')} ${r.el.toFixed(0)}°`);
+    row.sub.textContent = `${L('同步衛星，一直在天上 · 方位', 'Geostationary, always up · Az')} ${r.az.toFixed(0)}° ${compassName(r.az)}`;
     list.append(row.el);
   }
   let day = null;
@@ -1318,15 +1331,15 @@ function renderPasses() {
       h.textContent = heading;
       list.append(h);
     }
-    const row = passRow(s, live ? 'now' : '', `最高 ${p.maxEl.toFixed(0)}°`);
+    const row = passRow(s, live ? 'now' : '', `${L('最高', 'Max')} ${p.maxEl.toFixed(0)}°`);
     row.sub.textContent = `${passTime.format(p.start)}–${passTime.format(p.end)} · `
-      + `${compassName(p.startAz)} → ${compassName(p.endAz)} · ${Math.max(1, Math.round((p.end - p.start) / 60e3))} 分鐘`;
-    if (live) row.badges.append(badge('live', '過境中'));
+      + `${compassName(p.startAz)} → ${compassName(p.endAz)} · ${Math.max(1, Math.round((p.end - p.start) / 60e3))} ${L('分鐘', 'min')}`;
+    if (live) row.badges.append(badge('live', L('過境中', 'Passing now')));
     if (p.visible) {
-      row.badges.append(badge('vis', `肉眼可見 ${passTime.format(p.visStart)}–${passTime.format(p.visEnd)}`));
+      row.badges.append(badge('vis', `${L('肉眼可見', 'Visible')} ${passTime.format(p.visStart)}–${passTime.format(p.visEnd)}`));
     }
     row.el.tabIndex = 0;
-    row.el.title = '從過境前 1 分鐘開始模擬';
+    row.el.title = L('從過境前 1 分鐘開始模擬', 'Simulate from 1 minute before the pass');
     const go = () => simulatePass(s.id, p.start);
     row.el.addEventListener('click', go);
     row.el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
@@ -1408,7 +1421,7 @@ function setStarlink(on) {
 function renderStarlinkInfo() {
   if (!starlink.enabled) return;
   const text = starlink.status
-    || `${starlink.count.toLocaleString()} 顆 · 台灣地平線上 ${starlink.above.toLocaleString()} 顆`;
+    || L(`${starlink.count.toLocaleString()} 顆 · 台灣地平線上 ${starlink.above.toLocaleString()} 顆`, `${starlink.count.toLocaleString()} satellites · ${starlink.above.toLocaleString()} above Taiwan's horizon`);
   if ($('starlink-info').textContent !== text) $('starlink-info').textContent = text;
 }
 $('starlink-toggle').addEventListener('click', () => setStarlink(!starlink.enabled));
@@ -1436,14 +1449,14 @@ function renderCloudInfo() {
     const fc = clouds.forecastHours;
     stale = !fc && Math.abs(clockMs() - clouds.obsTime.getTime()) > CLOUDS_STALE_MS;
     if (fc) {
-      text = `雲圖外推 +${Math.round(fc * 60)} 分鐘（由 ${hm} 觀測和 ${clouds.flow.gapMin} 分鐘前的移動推算，僅供參考）`;
+      text = L(`雲圖外推 +${Math.round(fc * 60)} 分鐘（由 ${hm} 觀測和 ${clouds.flow.gapMin} 分鐘前的移動推算，僅供參考）`, `Clouds extrapolated +${Math.round(fc * 60)} min (from the ${hm} image and motion over the previous ${clouds.flow.gapMin} min; rough guide only)`);
     } else if (stale) {
-      text = `雲圖為 ${hm} 的觀測，不隨模擬變化`;
+      text = L(`雲圖為 ${hm} 的觀測，不隨模擬變化`, `Clouds observed at ${hm}; not simulated`);
     } else if (sim) {
-      text = `雲圖 ${hm}`;
+      text = L(`雲圖 ${hm}`, `Clouds ${hm}`);
     } else {
       const ago = Math.max(0, Math.round((Date.now() - clouds.obsTime.getTime()) / 60000));
-      text = `觀測 ${hm}（${ago} 分鐘前）`;
+      text = L(`觀測 ${hm}（${ago} 分鐘前）`, `Observed ${hm} (${ago} min ago)`);
     }
   }
   // 外推越久越不準，慢慢調淡（3 小時時 0.55）
@@ -1475,8 +1488,8 @@ function renderWeatherInfo() {
     stale = Math.abs(clockMs() - weather.obsTime.getTime()) > CLOUDS_STALE_MS;
     const { lo, hi, windy } = weather.summary();
     const range = lo ? ` · ${lo.temp.toFixed(1)}～${hi.temp.toFixed(1)}°C` : '';
-    const wind = windy ? ` · 最大風 ${windy.wspd.toFixed(1)} m/s（${windy.county ? `${windy.county} ` : ''}${windy.name}站）` : '';
-    text = stale ? `測站 ${hm} 的觀測，不隨模擬變化` : `測站 ${hm}${range}${wind}`;
+    const wind = windy ? (isEn ? ` · max wind ${windy.wspd.toFixed(1)} m/s (${windy.name} station)` : ` · 最大風 ${windy.wspd.toFixed(1)} m/s（${windy.county ? `${windy.county} ` : ''}${windy.name}站）`) : '';
+    text = stale ? L(`測站 ${hm} 的觀測，不隨模擬變化`, `Stations observed at ${hm}; not simulated`) : `${L('測站', 'Stations')} ${hm}${range}${wind}`;
   }
   weather.opacity = stale ? 0.3 : 1;
   $('weather-info').classList.toggle('stale', stale);
@@ -1528,7 +1541,7 @@ function showStationTip(st, x, y) {
   const head = document.createElement('div');
   head.className = 'tip-head';
   const title = document.createElement('strong');
-  title.textContent = st.name ? `${st.name}站` : st.id;
+  title.textContent = st.name ? L(`${st.name}站`, `${st.name} station`) : st.id;
   head.append(title);
   if (st.county) {
     const county = document.createElement('span');
@@ -1538,22 +1551,22 @@ function showStationTip(st, x, y) {
   }
   const lines = [];
   const temp = fmtVal(st.temp, 1, '°C'), hum = fmtVal(st.hum, 0, '%');
-  if (temp || hum) lines.push([temp && `氣溫 ${temp}`, hum && `濕度 ${hum}`].filter(Boolean).join('　'));
+  if (temp || hum) lines.push([temp && `${L('氣溫', 'Temp')} ${temp}`, hum && `${L('濕度', 'Humidity')} ${hum}`].filter(Boolean).join('　'));
   if (has(st.wspd)) {
-    const from = has(st.wdir) && st.wspd > 0 ? `${compassName(st.wdir)}風（從 ${Math.round(st.wdir)}° 吹來）` : '無風';
+    const from = has(st.wdir) && st.wspd > 0 ? L(`${compassName(st.wdir)}風（從 ${Math.round(st.wdir)}° 吹來）`, `Wind from ${compassName(st.wdir)} (${Math.round(st.wdir)}°)`) : L('無風', 'Calm');
     const gust = fmtVal(st.gust, 1, ' m/s');
-    lines.push(`${from} ${st.wspd.toFixed(1)} m/s${gust ? `，陣風 ${gust}` : ''}`);
+    lines.push(`${from} ${st.wspd.toFixed(1)} m/s${gust ? L(`，陣風 ${gust}`, `, gusts ${gust}`) : ''}`);
   }
   const pres = fmtVal(st.pres, 1, ' hPa'), rain = fmtVal(st.rain, 1, ' mm');
-  if (pres || rain) lines.push([pres && `氣壓 ${pres}`, rain && `今日雨量 ${rain}`].filter(Boolean).join('　'));
-  if (st.wx) lines.push(`天氣：${st.wx}`);
+  if (pres || rain) lines.push([pres && `${L('氣壓', 'Pressure')} ${pres}`, rain && `${L('今日雨量', 'Rain today')} ${rain}`].filter(Boolean).join('　'));
+  if (st.wx) lines.push(`${L('天氣：', 'Weather: ')}${st.wx}`);
   const body = lines.map((t) => { const el = document.createElement('p'); el.textContent = t; return el; });
   const facts = document.createElement('div');
   facts.className = 'tip-facts';
   const when = st.t ? new Date(st.t).toLocaleString('zh-TW', {
     timeZone: 'Asia/Taipei', hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }) : null;
-  facts.textContent = [when && `觀測 ${when}`, has(st.alt) && `海拔 ${Math.round(st.alt)} m`, `站號 ${st.id}`]
+  facts.textContent = [when && `${L('觀測', 'Observed')} ${when}`, has(st.alt) && `${L('海拔', 'Elevation')} ${Math.round(st.alt)} m`, `${L('站號', 'Station')} ${st.id}`]
     .filter(Boolean).join(' · ');
   stationTip.replaceChildren(head, ...body, facts);
   stationTip.hidden = false;
@@ -1638,12 +1651,12 @@ let gridPick = null; // { line, world }
 
 function gridName(line) {
   const { lat, lng } = line.userData;
-  if (lat === TROPIC_LAT) return `北回歸線 北緯 ${TROPIC_LAT.toFixed(2)}°`;
-  if (lat === -TROPIC_LAT) return `南回歸線 南緯 ${TROPIC_LAT.toFixed(2)}°`;
-  if (lat !== undefined) return lat === 0 ? '赤道 0°' : `${lat > 0 ? '北緯' : '南緯'} ${Math.abs(lat)}°`;
-  if (lng === 0) return '本初子午線 0°';
-  if (Math.abs(lng) === 180) return '經度 180°';
-  return `${lng > 0 ? '東經' : '西經'} ${Math.abs(lng)}°`;
+  if (lat === TROPIC_LAT) return L(`北回歸線 北緯 ${TROPIC_LAT.toFixed(2)}°`, `Tropic of Cancer ${TROPIC_LAT.toFixed(2)}°N`);
+  if (lat === -TROPIC_LAT) return L(`南回歸線 南緯 ${TROPIC_LAT.toFixed(2)}°`, `Tropic of Capricorn ${TROPIC_LAT.toFixed(2)}°S`);
+  if (lat !== undefined) return lat === 0 ? L('赤道 0°', 'Equator 0°') : isEn ? `${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}` : `${lat > 0 ? '北緯' : '南緯'} ${Math.abs(lat)}°`;
+  if (lng === 0) return L('本初子午線 0°', 'Prime meridian 0°');
+  if (Math.abs(lng) === 180) return L('經度 180°', 'Longitude 180°');
+  return isEn ? `${Math.abs(lng)}°${lng > 0 ? 'E' : 'W'}` : `${lng > 0 ? '東經' : '西經'} ${Math.abs(lng)}°`;
 }
 
 function setGridPick(pick) {
@@ -1860,7 +1873,7 @@ $('const-toggle').addEventListener('click', () => setConstOn(!constOn));
 function constLabelEl(c) {
   const el = document.createElement('span');
   el.className = 'const-label';
-  el.textContent = c.part ? `${c.zh}（尾）` : c.zh;
+  el.textContent = isEn ? (c.part ? `${c.en} (tail)` : c.en) : (c.part ? `${c.zh}（尾）` : c.zh);
   if (c.zodiac) {
     el.classList.add('zodiac');
     el.style.setProperty('--neon', `hsl(${Math.round(c.zodiac.hue * 360)} 100% 65%)`);
@@ -1872,26 +1885,29 @@ function constLabelEl(c) {
 }
 function showConstTip(c, el) {
   const z = c.zodiac;
+  const ze = isEn && ZODIAC_EN[c.id];
   const head = document.createElement('div');
   head.className = 'tip-head';
   const title = document.createElement('strong');
-  title.textContent = `${c.zh} ${c.la}`;
+  title.textContent = isEn ? (c.en === c.la ? c.en : `${c.en} (${c.la})`) : `${c.zh} ${c.la}`;
   const kind = document.createElement('span');
   kind.className = 'tip-kind';
-  kind.textContent = z ? '黃道 12 星座' : c.en;
+  kind.textContent = z ? L('黃道 12 星座', 'Zodiac') : (isEn ? c.zh : c.en);
   head.append(title, kind);
   const parts = [head];
   const p = (text, cls) => { const e = document.createElement('p'); e.textContent = text; if (cls) e.className = cls; parts.push(e); };
   if (z) {
-    p(`月份：${z.dates}（太陽星座「${z.sign}」）`, 'tip-month');
-    p(`個性特質：${z.traits}`, 'tip-traits');
+    p(isEn ? `Dates: ${z.dates} (sun sign ${ze[0]})` : `月份：${z.dates}（太陽星座「${z.sign}」）`, 'tip-month');
+    p(isEn ? `Traits: ${ze[1]}` : `個性特質：${z.traits}`, 'tip-traits');
   }
-  p(z?.text || CONST_TEXT[c.id] || '全天 88 個星座之一。');
+  p(isEn ? (ze?.[2] || CONST_TEXT_EN[c.id] || 'One of the 88 constellations.') : (z?.text || CONST_TEXT[c.id] || '全天 88 個星座之一。'));
   const facts = document.createElement('div');
   facts.className = 'tip-facts';
   facts.textContent = z
-    ? '個性特質是占星的說法；因為歲差，太陽實際經過這個星座的日期大約晚一個月'
-    : `中心 赤經 ${(c.c[0] / 15).toFixed(1)}h · 赤緯 ${c.c[1] > 0 ? '+' : ''}${Math.round(c.c[1])}°`;
+    ? L('個性特質是占星的說法；因為歲差，太陽實際經過這個星座的日期大約晚一個月',
+      'Traits are astrology, not science; because of precession the Sun actually passes this constellation about a month later')
+    : L(`中心 赤經 ${(c.c[0] / 15).toFixed(1)}h · 赤緯 ${c.c[1] > 0 ? '+' : ''}${Math.round(c.c[1])}°`,
+      `Center RA ${(c.c[0] / 15).toFixed(1)}h · Dec ${c.c[1] > 0 ? '+' : ''}${Math.round(c.c[1])}°`);
   parts.push(facts);
   constTip.replaceChildren(...parts);
   constTip.hidden = false;
@@ -1961,11 +1977,13 @@ $('meteors-toggle').addEventListener('click', () => setMeteorsOn(!meteorsOn, tru
 // 滑鼠移到按鈕上時說明目前有哪個流星雨
 $('meteors-toggle').addEventListener('pointerenter', () => {
   const top = activeShowers(clockMs())[0];
-  const when = top && (top.days < 0 ? `還有 ${Math.ceil(-top.days)} 天` : top.days < 1 ? '正是極大' : `已過 ${Math.floor(top.days)} 天`);
+  const when = top && (top.days < 0 ? L(`還有 ${Math.ceil(-top.days)} 天`, `in ${Math.ceil(-top.days)} days`) : top.days < 1 ? L('正是極大', 'at peak now') : L(`已過 ${Math.floor(top.days)} 天`, `${Math.floor(top.days)} days ago`));
   const now = top && top.act > 0.1
-    ? `現在：${top.shower.name}（${top.shower.month}/${top.shower.day} 極大，${when}，母體 ${top.shower.parent}）`
-    : '現在沒有主要流星雨，只有零星的偶發流星';
-  $('meteors-toggle').title = `從台灣仰望看流星（在太空俯瞰按會自動切到仰望；白天幾乎看不到）。月球沒有大氣，月球視角看的是流星體撞上月面的閃光（暗面比較明顯）。數量比真實多。\n${now}`;
+    ? L(`現在：${top.shower.name}（${top.shower.month}/${top.shower.day} 極大，${when}，母體 ${top.shower.parent}）`,
+      `Now: ${top.shower.nameEn} (peak ${top.shower.month}/${top.shower.day}, ${when}; parent ${top.shower.parentEn})`)
+    : L('現在沒有主要流星雨，只有零星的偶發流星', 'No major shower now, only sporadic meteors');
+  $('meteors-toggle').title = L('從台灣仰望看流星（在太空俯瞰按會自動切到仰望；白天幾乎看不到）。月球沒有大氣，月球視角看的是流星體撞上月面的閃光（暗面比較明顯）。數量比真實多。',
+    'Meteors seen from Taiwan (switches to the sky view; hardly visible by day). The Moon has no air, so the Moon view shows impact flashes on its surface (easier on the dark side). More than in reality.') + `\n${now}`;
 });
 
 // 地磁、極光（geomag.js）。地磁：太空俯瞰的磁力線、范艾倫輻射帶、地磁南北極（在仰望按會切回太空俯瞰）。
@@ -2013,8 +2031,8 @@ $('aurora-toggle').addEventListener('click', () => setAuroraOn(!auroraOn));
 setInterval(() => { if (auroraOn) loadKp(); }, 60e3);
 // 地磁南北極的名稱（太空俯瞰）
 const magPoleEls = [
-  { dir: magAxes.P, text: `地磁北極（北緯 ${DIPOLE_NORTH.lat}°、西經 ${-DIPOLE_NORTH.lng}°）` },
-  { dir: magAxes.P.clone().negate(), text: `地磁南極（南緯 ${DIPOLE_NORTH.lat}°、東經 ${180 + DIPOLE_NORTH.lng}°）` },
+  { dir: magAxes.P, text: L(`地磁北極（北緯 ${DIPOLE_NORTH.lat}°、西經 ${-DIPOLE_NORTH.lng}°）`, `Geomagnetic north pole (${DIPOLE_NORTH.lat}°N, ${-DIPOLE_NORTH.lng}°W)`) },
+  { dir: magAxes.P.clone().negate(), text: L(`地磁南極（南緯 ${DIPOLE_NORTH.lat}°、東經 ${180 + DIPOLE_NORTH.lng}°）`, `Geomagnetic south pole (${DIPOLE_NORTH.lat}°S, ${180 + DIPOLE_NORTH.lng}°E)`) },
 ].map((p) => {
   const el = document.createElement('span');
   el.className = 'mag-pole';
@@ -2040,11 +2058,11 @@ function placeMagPoles() {
 // 換地點時 observer、up／east／north、地平格線、衛星仰角、過境預報都跟著換（太空俯瞰的台灣圖塊、海岸線不變）。
 // 選極光觀測地會自動打開「極光」。不記在 localStorage；網址 ?site=tromso
 const EARTH_SITES = {
-  tromso: { name: '特羅姆瑟', full: '挪威 特羅姆瑟', lat: 69.649, lng: 18.956, alt: 10 },
-  fairbanks: { name: '費爾班克斯', full: '美國阿拉斯加 費爾班克斯', lat: 64.838, lng: -147.716, alt: 136 },
-  yellowknife: { name: '黃刀鎮', full: '加拿大 黃刀鎮', lat: 62.454, lng: -114.372, alt: 206 },
-  reykjavik: { name: '雷克雅維克', full: '冰島 雷克雅維克', lat: 64.147, lng: -21.942, alt: 20 },
-  hobart: { name: '荷巴特', full: '澳洲塔斯馬尼亞 荷巴特', lat: -42.882, lng: 147.327, alt: 20 },
+  tromso: { name: L('特羅姆瑟', 'Tromsø'), full: L('挪威 特羅姆瑟', 'Tromsø, Norway'), lat: 69.649, lng: 18.956, alt: 10 },
+  fairbanks: { name: L('費爾班克斯', 'Fairbanks'), full: L('美國阿拉斯加 費爾班克斯', 'Fairbanks, Alaska'), lat: 64.838, lng: -147.716, alt: 136 },
+  yellowknife: { name: L('黃刀鎮', 'Yellowknife'), full: L('加拿大 黃刀鎮', 'Yellowknife, Canada'), lat: 62.454, lng: -114.372, alt: 206 },
+  reykjavik: { name: L('雷克雅維克', 'Reykjavík'), full: L('冰島 雷克雅維克', 'Reykjavík, Iceland'), lat: 64.147, lng: -21.942, alt: 20 },
+  hobart: { name: L('荷巴特', 'Hobart'), full: L('澳洲塔斯馬尼亞 荷巴特', 'Hobart, Tasmania'), lat: -42.882, lng: 147.327, alt: 20 },
 };
 let homeObserver = null; // 伺服器設定的觀測點（台灣）
 let siteKey = 'taiwan';
@@ -2077,34 +2095,37 @@ function siteAuroraText(kpTxt) {
   const ml = magLatitude(site.lat, site.lng), aml = Math.abs(ml);
   const kp = auroraKp();
   const oval = ovalMidnightLat(kp);
-  const toward = ml >= 0 ? '南' : '北';   // 橢圓在觀測點的赤道側
-  const away = ml >= 0 ? '北' : '南';
+  const toward = ml >= 0 ? L('南', 'south') : L('北', 'north');   // 橢圓在觀測點的赤道側
+  const away = ml >= 0 ? L('北', 'north') : L('南', 'south');
   const kpOverhead = Math.max(0, (OVAL_LAT0 - 4 - aml) / OVAL_PER_KP);
   let where;
-  if (aml - oval > 3.5) where = `極光橢圓午夜時在磁緯 ${oval.toFixed(0)}°，在你的${toward}方天空`;
-  else if (aml - oval >= -1.5) where = '午夜前後極光就在頭頂附近';
+  if (aml - oval > 3.5) where = L(`極光橢圓午夜時在磁緯 ${oval.toFixed(0)}°，在你的${toward}方天空`, `the oval is at magnetic latitude ${oval.toFixed(0)}° at midnight, in your ${toward}ern sky`);
+  else if (aml - oval >= -1.5) where = L('午夜前後極光就在頭頂附近', 'around midnight the aurora is near the zenith');
   else if (oval - aml > 9) {
     // 離橢圓太遠，地平線上也看不到；算要多大的 Kp 才會出現在地平線附近
     const kpSee = (OVAL_LAT0 - 4 - 8 - aml) / OVAL_PER_KP;
-    where = `現在看不到（極光橢圓午夜時在磁緯 ${oval.toFixed(0)}°，太遠了）；${kpSee <= 9 ? `Kp ≥ ${Math.ceil(kpSee)} 的磁暴時${away}方低空才看得到` : '要超過 Kp 9 的超級磁暴'}`;
-  } else where = `極光在${away}方低空，${kpOverhead <= 9 ? `要 Kp ≥ ${Math.ceil(kpOverhead)} 才會到頭頂` : '就算 Kp 9 也到不了頭頂'}`;
-  const dark = skyGlow > 0.6 ? '；現在天太亮，入夜後才看得到' : '';
-  return `極光：${kpTxt}，${site.full}（磁緯 ${ml >= 0 ? '' : '−'}${aml.toFixed(1)}°）${where}${dark}${ml < 0 ? '（南半球看的是南極光）' : ''}`;
+    where = isEn ? `not visible now (the oval is at magnetic latitude ${oval.toFixed(0)}° at midnight, too far); ${kpSee <= 9 ? `a Kp ≥ ${Math.ceil(kpSee)} storm brings it low in the ${away}` : 'needs a superstorm beyond Kp 9'}`
+      : `現在看不到（極光橢圓午夜時在磁緯 ${oval.toFixed(0)}°，太遠了）；${kpSee <= 9 ? `Kp ≥ ${Math.ceil(kpSee)} 的磁暴時${away}方低空才看得到` : '要超過 Kp 9 的超級磁暴'}`;
+  } else where = isEn ? `aurora low in the ${away}; ${kpOverhead <= 9 ? `Kp ≥ ${Math.ceil(kpOverhead)} brings it overhead` : 'even Kp 9 cannot bring it overhead'}`
+    : `極光在${away}方低空，${kpOverhead <= 9 ? `要 Kp ≥ ${Math.ceil(kpOverhead)} 才會到頭頂` : '就算 Kp 9 也到不了頭頂'}`;
+  const dark = skyGlow > 0.6 ? L('；現在天太亮，入夜後才看得到', '; the sky is too bright now, wait for dark') : '';
+  return isEn ? `Aurora: ${kpTxt}, ${site.full} (magnetic latitude ${ml >= 0 ? '' : '−'}${aml.toFixed(1)}°): ${where}${dark}${ml < 0 ? ' (southern lights in the southern hemisphere)' : ''}`
+    : `極光：${kpTxt}，${site.full}（磁緯 ${ml >= 0 ? '' : '−'}${aml.toFixed(1)}°）${where}${dark}${ml < 0 ? '（南半球看的是南極光）' : ''}`;
 }
 function auroraHintText() {
   const parts = [];
-  if (geomagOn && view === 'space' && !otherView()) parts.push('地磁：傾斜偶極（IGRF 2025 近似），向陽面壓扁、背陽面磁尾（示意）・范艾倫帶：橘＝內帶質子、藍紫＝外帶電子');
+  if (geomagOn && view === 'space' && !otherView()) parts.push(L('地磁：傾斜偶極（IGRF 2025 近似），向陽面壓扁、背陽面磁尾（示意）・范艾倫帶：橘＝內帶質子、藍紫＝外帶電子', 'Geomagnetism: tilted dipole (IGRF 2025 approx.), compressed on the day side, magnetotail on the night side (sketch) · Van Allen belts: orange = inner-belt protons, violet = outer-belt electrons'));
   if (auroraOn && !otherView()) {
     const kp = auroraKp();
-    const kpTxt = kpInfo ? `Kp ${kp.toFixed(1)}（NOAA 即時，6 小時最高 ${kpInfo.max.toFixed(1)}）` : `Kp 載入中，暫用 ${KP_DEFAULT}`;
+    const kpTxt = kpInfo ? L(`Kp ${kp.toFixed(1)}（NOAA 即時，6 小時最高 ${kpInfo.max.toFixed(1)}）`, `Kp ${kp.toFixed(1)} (NOAA live, 6-hour max ${kpInfo.max.toFixed(1)})`) : L(`Kp 載入中，暫用 ${KP_DEFAULT}`, `Kp loading, using ${KP_DEFAULT}`);
     if (view === 'sky' && siteKey !== 'taiwan') {
       parts.push(siteAuroraText(kpTxt));
     } else if (view === 'sky') {
       parts.push(kp >= TAIWAN_AURORA_KP
-        ? `極光：${kpTxt}，超級磁暴！台灣北方低空可能看得到紅色極光`
-        : `極光：${kpTxt}，台灣看不到；北方紅光是模擬 Kp 8–9 超級磁暴（2024/5/11 合歡山曾拍到）`);
+        ? L(`極光：${kpTxt}，超級磁暴！台灣北方低空可能看得到紅色極光`, `Aurora: ${kpTxt}, superstorm! Red aurora may be visible low in the north from Taiwan`)
+        : L(`極光：${kpTxt}，台灣看不到；北方紅光是模擬 Kp 8–9 超級磁暴（2024/5/11 合歡山曾拍到）`, `Aurora: ${kpTxt}, not visible from Taiwan; the red glow in the north simulates a Kp 8–9 superstorm (photographed from Hehuanshan on 2024/5/11)`));
     } else {
-      parts.push(`極光：${kpTxt}，Kp 越大越往低緯、越亮；只有夜側看得到`);
+      parts.push(L(`極光：${kpTxt}，Kp 越大越往低緯、越亮；只有夜側看得到`, `Aurora: ${kpTxt}; higher Kp means lower latitudes and brighter; night side only`));
     }
   }
   return parts.join('・');
@@ -2172,10 +2193,11 @@ function lookAtRainbow() {
 function rainbowNote() {
   if (!skyFx.on.rainbow) return null;
   const { az, sunEl } = antisolar();
-  if (SkyFx.rainbowVisible(sunEl)) return `彩虹在太陽正對面的${dirName(az)}方（以反日點為中心、半徑 42°；太陽仰角 ${sunEl.toFixed(0)}°，彩虹頂端仰角約 ${(42 - sunEl).toFixed(0)}°）`;
+  if (SkyFx.rainbowVisible(sunEl)) return L(`彩虹在太陽正對面的${dirName(az)}方（以反日點為中心、半徑 42°；太陽仰角 ${sunEl.toFixed(0)}°，彩虹頂端仰角約 ${(42 - sunEl).toFixed(0)}°）`,
+    `Rainbow opposite the Sun, to the ${dirName(az)} (42° around the antisolar point; Sun at ${sunEl.toFixed(0)}°, top of the bow at about ${(42 - sunEl).toFixed(0)}°)`);
   return sunEl <= 0
-    ? '彩虹：現在太陽在地平線下，沒有陽光就沒有彩虹（加速模擬到早上或傍晚再看）'
-    : `彩虹：現在太陽仰角 ${sunEl.toFixed(0)}°，彩虹在地平線下看不到（太陽低於 42° 才看得到：早上或傍晚）`;
+    ? L('彩虹：現在太陽在地平線下，沒有陽光就沒有彩虹（加速模擬到早上或傍晚再看）', 'Rainbow: the Sun is below the horizon, no sunlight, no rainbow (simulate to morning or evening)')
+    : L(`彩虹：現在太陽仰角 ${sunEl.toFixed(0)}°，彩虹在地平線下看不到（太陽低於 42° 才看得到：早上或傍晚）`, `Rainbow: the Sun is at ${sunEl.toFixed(0)}°, so the bow is below the horizon (needs the Sun below 42°: morning or evening)`);
 }
 
 // 彗星：哈雷、恩克、海爾－波普（comets.js，近似軌道根數），太陽系畫面有軌道線，地球畫面畫在星空上的真實方向。
@@ -2288,10 +2310,12 @@ function renderSkyMarks() {
   const seen = new Set();
   if (cometsOn) {
     for (const it of earthComets) {
-      const far = it.far ? `（離太陽 ${Math.round(it.r)} AU，太暗看不到）` : '';
-      const farTip = it.far ? `
-現在離太陽 ${it.r.toFixed(1)} AU，沒有彗髮和彗尾，只剩幾公里大的彗核，亮度 20 幾等，肉眼和一般望遠鏡都看不到；畫面上的暗點只是標出位置。` : '';
-      placeMark(markEl(it.c.id, `☄ ${it.c.name}${far}`, 'comet', `${it.c.en}：${it.c.text}${farTip}`), it.head);
+      const far = it.far ? L(`（離太陽 ${Math.round(it.r)} AU，太暗看不到）`, ` (${Math.round(it.r)} AU from the Sun, too faint to see)`) : '';
+      const farTip = it.far ? L(`
+現在離太陽 ${it.r.toFixed(1)} AU，沒有彗髮和彗尾，只剩幾公里大的彗核，亮度 20 幾等，肉眼和一般望遠鏡都看不到；畫面上的暗點只是標出位置。`,
+        `
+Now ${it.r.toFixed(1)} AU from the Sun: no coma or tail, just a nucleus a few km across, around magnitude 20+, invisible to the eye and ordinary telescopes; the faint dot only marks its position.`) : '';
+      placeMark(markEl(it.c.id, `☄ ${L(it.c.name, it.c.nameEn)}${far}`, 'comet', `${it.c.en}: ${L(it.c.text, it.c.textEn)}${farTip}`), it.head);
       seen.add(it.c.id);
     }
   }
@@ -2299,7 +2323,8 @@ function renderSkyMarks() {
     for (const a of activeShowers(clockMs())) {
       if (a.act < 0.15) continue;
       const s = a.shower, key = `shower-${s.name}`;
-      const el = markEl(key, `✦ ${s.name}輻射點`, 'shower', `${s.name}：${s.month}/${s.day} 極大，ZHR 約 ${s.zhr}，母體 ${s.parent}。流星從這裡往四周放射`);
+      const el = isEn ? markEl(key, `✦ ${s.nameEn} radiant`, 'shower', `${s.nameEn}: peak ${s.month}/${s.day}, ZHR about ${s.zhr}, parent ${s.parentEn}. Meteors radiate outward from here`)
+        : markEl(key, `✦ ${s.name}輻射點`, 'shower', `${s.name}：${s.month}/${s.day} 極大，ZHR 約 ${s.zhr}，母體 ${s.parent}。流星從這裡往四周放射`);
       placeMark(el, raDecDir(s.ra, s.dec, radiantDir));
       seen.add(key);
     }
@@ -2400,7 +2425,7 @@ $('music-close').addEventListener('click', () => setMusic(false));
 $('music-min').addEventListener('click', () => {
   const min = $('music-box').classList.toggle('min');
   $('music-min').textContent = min ? '▴' : '▾';
-  $('music-min').title = $('music-min').ariaLabel = min ? '展開影片' : '收起影片';
+  $('music-min').title = $('music-min').ariaLabel = min ? L('展開影片', 'Show video') : L('收起影片', 'Hide video');
 });
 
 // 衛星清單面板旁的「> / <」：收起／打開右邊面板（預設打開，記在 localStorage）
@@ -2409,7 +2434,7 @@ function setPanelOpen(open) {
   document.body.classList.toggle('panel-closed', !open);
   const btn = $('panel-toggle');
   btn.textContent = open ? '>' : '<';
-  btn.title = open ? '收起衛星清單' : '打開衛星清單';
+  btn.title = open ? L('收起衛星清單', 'Collapse the satellite list') : L('打開衛星清單', 'Open the satellite list');
   btn.setAttribute('aria-expanded', String(open));
   if (!open) hideSatTip();
   try { localStorage.setItem(PANEL_KEY, open ? '1' : '0'); } catch { /* optional */ }
@@ -2487,8 +2512,8 @@ $('spin-toggle').addEventListener('click', () => setSpin(!spin));
 // 太陽、月亮（sun-moon.js）：一直顯示（沒有開關）。設定列顯示從台灣看的仰角、方位（月亮再加月相）。
 const sunMoon = new SunMoon(scene, TEX);
 sunMoon.sunOn = sunMoon.moonOn = true;
-const sunLabel = makeLabel('place', '太陽 Sun');
-const moonLabel = makeLabel('place', '月亮 Moon');
+const sunLabel = makeLabel('place', L('太陽 Sun', 'Sun'));
+const moonLabel = makeLabel('place', L('月亮 Moon', 'Moon'));
 // 從台灣看的仰角、方位（world：場景座標）
 const topoDir = new THREE.Vector3();
 function lookFromTaiwan(world) {
@@ -2497,7 +2522,7 @@ function lookFromTaiwan(world) {
   const az = (Math.atan2(topoDir.dot(east), topoDir.dot(north)) / DEG + 360) % 360;
   return { el, az };
 }
-const fmtLook = ({ el, az }) => `仰角 ${el >= 0 ? '+' : '−'}${Math.abs(el).toFixed(1)}° · 方位 ${az.toFixed(0)}° ${compassName(az)}`;
+const fmtLook = ({ el, az }) => `${L('仰角', 'El')} ${el >= 0 ? '+' : '−'}${Math.abs(el).toFixed(1)}° · ${L('方位', 'Az')} ${az.toFixed(0)}° ${compassName(az)}`;
 // tickSlow 每 250 毫秒呼叫（數字不用每幀更新）
 function renderSunMoonInfo() {
   if (sunMoon.sunOn) {
@@ -2506,7 +2531,7 @@ function renderSunMoonInfo() {
   }
   if (sunMoon.moonOn && sunMoon.moonInfo) {
     const { illum, elong } = sunMoon.moonInfo;
-    const text = `${fmtLook(lookFromTaiwan(sunMoon.moonPos))} · ${phaseName(elong)} ${Math.round(illum * 100)}%`;
+    const text = `${fmtLook(lookFromTaiwan(sunMoon.moonPos))} · ${isEn ? phaseNameEn(elong) : phaseName(elong)} ${Math.round(illum * 100)}%`;
     if ($('moon-info').textContent !== text) $('moon-info').textContent = text;
   }
 }
@@ -2598,7 +2623,7 @@ function lunarRow(id, color) {
   remove.className = 'remove';
   remove.type = 'button';
   remove.textContent = '×';
-  remove.setAttribute('aria-label', '移除');
+  remove.setAttribute('aria-label', L('移除', 'Remove'));
   remove.addEventListener('click', (e) => { e.stopPropagation(); setLunarHidden(id, true); });
   const sub = document.createElement('span');
   sub.className = 'sub';
@@ -2631,7 +2656,8 @@ function setLunarHidden(id, hide) {
 }
 function lunarTip(id, el) {
   const i = LUNAR_INFO[id];
-  showInfoTip({ ...i, facts: [`NORAD ${i.norad}`, ...i.facts, '位置：NASA JPL Horizons'] }, el);
+  showInfoTip({ ...i, kind: L(i.kind, i.kindEn), text: L(i.text, i.textEn), zh: isEn ? null : i.zh,
+    facts: [`NORAD ${i.norad}`, ...(isEn ? i.factsEn : i.facts), L('位置：NASA JPL Horizons', 'Positions: NASA JPL Horizons')] }, el);
 }
 // 「加入」選單在月球視角列出被移除的繞月衛星
 function lunarMenuItems(q) {
@@ -2652,19 +2678,20 @@ function renderLunarList() {
     if (x.shown) {
       row.elev.textContent = `${Math.round(x.alt).toLocaleString()} km`;
       row.elev.classList.toggle('up', x.seesEarth);
-      const per = x.period >= 7200 ? `${(x.period / 3600).toFixed(1)} 小時` : `${Math.round(x.period / 60)} 分鐘`;
-      row.sub.textContent = `週期 ${per} · 速度 ${x.speed.toFixed(2)} km/s · ${x.seesEarth ? '看得到地球' : '在月球背後（和地球斷訊）'}`;
+      const per = x.period >= 7200 ? `${(x.period / 3600).toFixed(1)} ${L('小時', 'h')}` : `${Math.round(x.period / 60)} ${L('分鐘', 'min')}`;
+      row.sub.textContent = isEn ? `Period ${per} · ${x.speed.toFixed(2)} km/s · ${x.seesEarth ? 'Earth in view' : 'behind the Moon (no contact with Earth)'}`
+      : `週期 ${per} · 速度 ${x.speed.toFixed(2)} km/s · ${x.seesEarth ? '看得到地球' : '在月球背後（和地球斷訊）'}`;
     } else {
       row.elev.textContent = '';
       row.elev.classList.remove('up');
       row.sub.textContent = x.error;
     }
-    row.sub.classList.toggle('err', !x.shown && x.error !== '載入中…');
+    row.sub.classList.toggle('err', !x.shown && x.error !== L('載入中…', 'Loading…'));
   });
   const n = list.filter((x) => x.shown).length;
   $('count').textContent = list.length
-    ? `繞月衛星 ${n} 顆，依高度排序（綠色 = 看得到地球）`
-    : '清單是空的，從下面「加入」選回繞月衛星';
+    ? L(`繞月衛星 ${n} 顆，依高度排序（綠色 = 看得到地球）`, `${n} lunar orbiters, sorted by altitude (green = Earth in view)`)
+    : L('清單是空的，從下面「加入」選回繞月衛星', 'The list is empty; use "Add" below to bring orbiters back');
 }
 
 // 上方的「地球｜月球｜太陽系」切換：目前的畫面亮起來
@@ -2770,7 +2797,7 @@ function setLunar(on) {
   if (on && !lunar.loadedHidden) { loadLunarHidden(); lunar.loadedHidden = true; }
   addInput.value = '';
   addInput.setCustomValidity('');
-  addInput.placeholder = on ? '加入繞月衛星（名稱）' : 'NORAD 編號或名稱';
+  addInput.placeholder = on ? L('加入繞月衛星（名稱）', 'Add a lunar orbiter (name)') : L('NORAD 編號或名稱', 'NORAD number or name');
   addInput.setAttribute('aria-label', addInput.placeholder);
   closeAddMenu();
   $('lunar-list').hidden = !on;
@@ -2856,7 +2883,7 @@ const replayPos = $('replay-pos'), replayPlay = $('replay-play'), replaySpeed = 
 function updateReplayButton() {
   const any = clouds.enabled || starlink.enabled || weather.enabled;
   $('replay-toggle').disabled = !any;
-  $('replay-toggle').title = any ? '用伺服器記錄的歷史資料，回放有開啟的圖層（衛星雲圖、星鏈、溫度／風）' : '先開啟衛星雲圖、星鏈或溫度／風';
+  $('replay-toggle').title = any ? L('用伺服器記錄的歷史資料，回放有開啟的圖層（衛星雲圖、星鏈、溫度／風）', 'Replay the open layers (clouds, Starlink, temp / wind) from history recorded by the server') : L('先開啟衛星雲圖、星鏈或溫度／風', 'Turn on satellite clouds, Starlink or temp / wind first');
 }
 
 function fmtTaipei(ms) {
@@ -2882,7 +2909,7 @@ async function startReplay() {
   if (!starts.length) {
     replay = null;
     replayPos.disabled = replayPlay.disabled = true;
-    $('replay-time').textContent = '還沒有歷史資料。伺服器開著時會自動累積：雲圖每 10 分鐘一張，星鏈每 2.5 小時一份，測站每 10 分鐘一筆。';
+    $('replay-time').textContent = L('還沒有歷史資料。伺服器開著時會自動累積：雲圖每 10 分鐘一張，星鏈每 2.5 小時一份，測站每 10 分鐘一筆。', 'No history yet. The server collects it while running: clouds every 10 min, Starlink every 2.5 h, stations every 10 min.');
     return;
   }
   // 從「每個有開的圖層都有歷史資料」的時刻開始：星鏈備份通常比雲圖早一天以上，
@@ -2915,8 +2942,8 @@ function renderReplay() {
   if (!replay) return;
   const ms = clockMs();
   if (!replayDragging) replayPos.value = String(ms);
-  replayPlay.textContent = replay.playing ? '⏸ 暫停' : '▶ 播放';
-  const text = `${fmtTaipei(ms)}（${Math.round((Date.now() - ms) / 3600e3 * 10) / 10} 小時前）`;
+  replayPlay.textContent = replay.playing ? L('⏸ 暫停', '⏸ Pause') : L('▶ 播放', '▶ Play');
+  const text = `${fmtTaipei(ms)}${L('（', ' (')}${Math.round((Date.now() - ms) / 3600e3 * 10) / 10}${L(' 小時前）', ' h ago)')}`;
   if ($('replay-time').textContent !== text) $('replay-time').textContent = text;
 }
 
@@ -3008,18 +3035,20 @@ function renderAltitude() {
   if (lunarOn() && !skyOn()) {
     // 月球視角：鏡頭離月面的高度（場景單位 1 = 月球半徑，月球在原點）
     const altKm = (lunar.camera.position.length() - 1) * MOON_KM;
-    text = `鏡頭離月面 ${altKm < 100 ? altKm.toFixed(1) : Math.round(altKm).toLocaleString()} km`;
+    text = `${L('鏡頭離月面', 'Camera above the Moon')} ${altKm < 100 ? altKm.toFixed(1) : Math.round(altKm).toLocaleString()} km`;
   } else if (solarOn() && !skyOn()) {
     // 太陽系：鏡頭離太陽的距離。畫面是開根號比例，用同一個比例換回 AU（和行星的距離可以直接比）
     const au = solar.cameraAu();
     const yi = au * 1.496; // 1 AU ≈ 1.496 億 km
-    text = `鏡頭離太陽 ${au < 10 ? au.toFixed(2) : au.toFixed(1)} AU（約 ${yi < 100 ? yi.toFixed(1) : Math.round(yi).toLocaleString()} 億 km）`;
+    text = isEn
+      ? `Camera ${au < 10 ? au.toFixed(2) : au.toFixed(1)} AU from the Sun (about ${Math.round(au * 149.6).toLocaleString()} million km)`
+      : `鏡頭離太陽 ${au < 10 ? au.toFixed(2) : au.toFixed(1)} AU（約 ${yi < 100 ? yi.toFixed(1) : Math.round(yi).toLocaleString()} 億 km）`;
   } else if (view === 'space' && !otherView()) {
     const altKm = (camera.position.length() - 1) * EARTH_KM;
-    text = `鏡頭高度 ${altKm < 100 ? altKm.toFixed(1) : Math.round(altKm).toLocaleString()} km`;
+    text = `${L('鏡頭高度', 'Camera altitude')} ${altKm < 100 ? altKm.toFixed(1) : Math.round(altKm).toLocaleString()} km`;
     if (tilt > 0.5 * DEG) {
       const az = ((-heading / DEG) % 360 + 360) % 360;
-      text += `・抬頭 ${Math.round(tilt / DEG)}°・朝${compassName(az)}（${Math.round(az)}°）`;
+      text += L(`・抬頭 ${Math.round(tilt / DEG)}°・朝${compassName(az)}（${Math.round(az)}°）`, ` · tilt ${Math.round(tilt / DEG)}° · facing ${compassName(az)} (${Math.round(az)}°)`);
     }
   }
   const el = $('altitude');
@@ -3169,23 +3198,24 @@ function showKeyNotice(reason) {
   const h = document.createElement('h3');
   h.textContent = reason;
   const p1 = document.createElement('p');
-  p1.append('到 ');
+  p1.append(L('到 ', 'Sign up at '));
   const a = document.createElement('a');
   a.href = 'https://www.n2yo.com/api/';
   a.target = '_blank';
   a.rel = 'noopener';
   a.textContent = 'n2yo.com/api';
-  p1.append(a, ' 註冊，在個人資料頁產生 API Key，填進程式資料夾裡的 .env 檔（沒有的話把 .env.example 複製成 .env）：');
+  p1.append(a, L(' 註冊，在個人資料頁產生 API Key，填進程式資料夾裡的 .env 檔（沒有的話把 .env.example 複製成 .env）：', ', create an API key on your profile page and put it in the .env file in the program folder (copy .env.example to .env if missing):'));
   const code = document.createElement('code');
-  code.textContent = 'N2YO_API_KEY=你的金鑰';
+  code.textContent = L('N2YO_API_KEY=你的金鑰', 'N2YO_API_KEY=your-key');
   const p2 = document.createElement('p');
-  p2.textContent = '存檔後重新整理此頁即可，不用重新啟動。';
+  p2.textContent = L('存檔後重新整理此頁即可，不用重新啟動。', 'Save it and reload this page; no restart needed.');
   n.append(h, p1, code, p2);
 }
 
 async function start() {
   const config = await api('/api/config');
   observer = config.observer;
+  if (isEn && observer.name === '台灣') observer = { ...observer, name: 'Taiwan' };
   homeObserver = { ...observer };
   if (config.version) $('version').textContent = `v${config.version}`;
   observerGd = { latitude: observer.lat * DEG, longitude: observer.lng * DEG, height: (observer.alt || 0) / 1000 };
@@ -3195,7 +3225,7 @@ async function start() {
     geoToVec(tw.south + tw.size / 2, tw.west + tw.size / 2, 0, tilesCenter);
     const credit = $('credit');
     const link = credit.querySelector('a');
-    link.textContent = `台灣影像：${tw.credit}`;
+    link.textContent = `${L('台灣影像：', 'Taiwan imagery: ')}${tw.credit}`;
     link.href = tw.creditUrl;
     // 航照出處另外一行，只在航照圖塊顯示時出現
     const photoLink = document.createElement('a');
@@ -3221,10 +3251,10 @@ async function start() {
     homeLabel = makeLabel('place home', config.home.name);
     homePos = geoToVec(config.home.lat, config.home.lng, 0);
     // 點水滴圖標 = 音控的 My Home（停止自轉、飛到家上空）
-    homeLabel.title = '飛到家上空';
+    homeLabel.title = L('飛到家上空', 'Fly above home');
     homeLabel.addEventListener('click', goHome);
   }
-  for (const [text, az] of [['北', 0], ['東', 90], ['南', 180], ['西', 270]]) {
+  for (const [text, az] of [[L('北', 'N'), 0], [L('東', 'E'), 90], [L('南', 'S'), 180], [L('西', 'W'), 270]]) {
     compassLabels.push({
       el: makeLabel('compass', text),
       world: up.clone().multiplyScalar(1.0015).addScaledVector(skyDirection(az, 3), 30),
@@ -3299,7 +3329,7 @@ async function start() {
   loadIds().forEach(createSat);
   renderCount();
   polling = config.hasKey;
-  if (!config.hasKey) showKeyNotice('尚未設定 N2YO API Key');
+  if (!config.hasKey) showKeyNotice(L('尚未設定 N2YO API Key', 'N2YO API key not set'));
   tickSlow();
   setInterval(tickSlow, 250); // 4 Hz so the clock and list keep up at 200×
   frame();
@@ -3309,7 +3339,7 @@ start().catch((err) => {
   console.error(err);
   const n = $('notice');
   n.hidden = false;
-  n.textContent = `啟動失敗：${err.message}`;
+  n.textContent = `${L('啟動失敗：', 'Start-up failed: ')}${err.message}`;
 });
 
 // 給 voice.js（音控）用的功能

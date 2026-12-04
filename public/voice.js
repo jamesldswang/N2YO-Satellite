@@ -1,81 +1,37 @@
 // 音控：瀏覽器的語音辨識（Web Speech API，zh-TW，Chrome／Edge 才有，要網路）。
 // 說「齒輪開」「月球開」「星鏈關」「打開銀河」，一句也可以講好幾個（「星座開銀河關」）。
 // 不碰 app.js 的內部：直接按左側設定欄的按鈕，開／關的狀態看按鈕的 aria-pressed（或 aria-expanded、.active）。
+import { DEFAULT_COMMANDS, mergeSaved } from './voice-commands.js';
+import { L, isEn, setLang } from './i18n.js';
+
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const $ = (id) => document.getElementById(id);
 
-// 設定列捲動的說法：「設定上捲」「設定往上捲」「側欄向上捲動」「設定滾輪上」…（比單獨的「設定」「向上捲動」長，會先比到）
-const panelScroll = (d) => ['設定', '設定列', '設定欄', '設定列表', '側欄', '選單', '齒輪'].flatMap((p) =>
-  [`${d}捲`, `往${d}捲`, `向${d}捲`, `${d}滾`, `往${d}滾`, `向${d}滾`, `滾輪${d}`, `滾輪往${d}`, `滾輪向${d}`, `捲${d}`, `往${d}`, `向${d}`].map((s) => p + s));
-
-// [目標, 說法…]。比對時長的說法先比（「衛星雲圖」不會被當成「衛星」），也收錄常見的同音誤認
-const TARGETS = [
-  ['settings-toggle', '齒輪', '設定', '選單', '側欄', '尺輪', '持輪', '次輪', '齒論', '吃論', '赤輪'],
-  ['panel-toggle', '衛星清單', '追蹤清單', '清單', '列表'],
-  ['earth-view', '地球'],
-  ['lunar-toggle', '月球', '月亮'],
-  ['solar-toggle', '太陽系'],
-  ['view:space', '太空俯瞰', '俯瞰', '太空'],
-  ['view:sky', '仰望', '看天空', '天空'],
-  ['reset', '重置視角', '重置', '重設'],
-  ['starlink-toggle', '星鏈', '星鍊', '星練', '星連', 'starlink'],
-  ['clouds-toggle', '衛星雲圖', '雲圖', '雲層'],
-  ['weather-toggle', '溫度', '天氣', '風'],
-  ['sats-toggle', '人造衛星', '衛星'],
-  ['orbits-toggle', '軌道'],
-  ['borders-toggle', '邊框', '海岸線'],
-  ['landmarks-toggle', '地標'],
-  ['names-toggle', '地名'],
-  ['shade-toggle', '光影增強', '光影'],
-  ['milkyway-toggle', '銀河'],
-  ['const-toggle', '星座'],
-  ['meteors-toggle', '流星'],
-  ['comets-toggle', '彗星', '慧星', '會星'],
-  ['skyclouds-toggle', '白雲', '雲朵', '白色的雲', '積雲', '百雲'],
-  ['fog-toggle', '霧氣', '起霧', '大霧', '濃霧', '霧', '霧器'],
-  ['rainbow-toggle', '彩虹', '彩紅', '採虹', '踩虹', '虹', 'rainbow'],
-  ['storm-toggle', '烏雲閃電', '閃電', '打雷', '雷雨', '烏雲', '下雨'],
-  ['geomag-toggle', '地磁', '磁場'],
-  ['aurora-toggle', '極光'],
-  ['grid-toggle', '經緯線', '經緯'],
-  ['altaz-toggle', '地平格線', '格線'],
-  ['horizon-toggle', '地平線', '地平綫', '地平面'],
-  ['music-toggle', '音樂'],
-  ['spin-toggle', '地球自轉', '自轉'],
-  ['replay-toggle', '回放'],
-  ['sim-toggle', '加速模擬', '模擬'],
-  ['faster', '加速', '變快', '快一點', '快點', '加快', '再快', 'speedup', 'quickly', 'quikly', 'faster', 'quick'],
-  ['slower', '減速', '變慢', '慢一點', '慢點', '放慢', '再慢', 'slowdown', 'slowly', 'sloly', 'slower', 'slow'],
-  ['zoom-in', '放大', '變大', '拉近', '靠近', '近一點', 'zoomin', 'roomin', 'zoomon', '祖母in'],
-  ['wheel-up', '滾輪上', '滾輪往上', '滾輪向上', '滾論上', '滾倫上', '滾動上', '滾動往上', '往上滾', '向上滾', '滾上',
-    '向上捲動', '往上捲動', '向上捲', '往上捲', '捲動向上', '捲動往上', '像上捲動', '向上轉動', '向上滾動'],
-  ['wheel-down', '滾輪下', '滾輪往下', '滾輪向下', '滾論下', '滾倫下', '滾動下', '滾動往下', '往下滾', '向下滾', '滾下',
-    '向下捲動', '往下捲動', '向下捲', '往下捲', '捲動向下', '捲動往下', '像下捲動', '向下轉動', '向下滾動'],
-  ['panel-up', ...panelScroll('上')],
-  ['panel-down', ...panelScroll('下')],
-  ['zoom-out', '縮小', '變小', '拉遠', '遠一點', 'zoomout', 'roomout', '祖母out'],
-  ['home', '回家 My Home', 'gobackmyhome', 'gobackhome', 'gobacktomyhome', 'myhome', 'mayhome', 'gohome', 'home', '回家', '回到家', '我的家', '回我家', '回家吧'],
-  ['voice', '音控', '聲控', '語音'],
-  ['read-hint', '念跑馬燈', '唸跑馬燈', '讀跑馬燈', '念出跑馬燈', '唸出跑馬燈', '朗讀跑馬燈', '念說明', '唸說明'],
-  ['hint-toggle', '跑馬燈', '跑馬'],
-  ['hush', '安靜', '閉嘴', '別念了', '不要念了', '停止朗讀'],
-  ['text', '所有文字', '全部文字', '文字', '字幕'],
-  // 仰望時轉向方位（dir:方位角）。雙字的「東北」比單字的「東」長，會先比到
-  ['dir:45', '東北', 'northeast'],
-  ['dir:135', '東南', 'southeast'],
-  ['dir:225', '西南', 'southwest'],
-  ['dir:315', '西北', 'northwest'],
-  ['dir:0', '北', '北方', '北邊', '北面', '正北', 'north'],
-  ['dir:90', '東', '東方', '東邊', '東面', '正東', '冬', 'east'],
-  ['dir:180', '南', '南方', '南邊', '南面', '正南', 'south'],
-  ['dir:270', '西', '西方', '西邊', '西面', '正西', 'west'],
-  ['fullscreen', '全螢幕', 'f11', 'f十一', 'ef11', '按f11', '全屏', '滿版', '大螢幕', '全畫面'],
-];
-// [說法, 目標, 正式名稱（提示顯示用，例如誤認成「持輪」也顯示「齒輪」）]
-const ALIASES = TARGETS.flatMap(([id, ...names]) => names.map((n) => [n, id, names[0]])).sort((a, b) => b[0].length - a[0].length);
+// 指令和同義字：預設在 voice-commands.js，使用者在同義字設定頁（synonyms.html）改過的存在伺服器（/api/synonyms）。
+// 中文、英文的說法都一直有效（中文辨識也常常聽成英文字）；顯示的正式名稱依目前的語言
+let ALIASES = [];   // [說法（已正規化）, 目標, 正式名稱]，長的先比
+let COMMANDS = DEFAULT_COMMANDS;
+function buildAliases(cmds) {
+  COMMANDS = cmds;
+  ALIASES = cmds.flatMap((c) => {
+    const name = (isEn ? c.en?.[0] : c.zh?.[0]) || c.zh?.[0] || c.en?.[0] || c.id;
+    return [...(c.zh ?? []), ...(c.en ?? [])].map((n) => [normalize(n), c.id, name]).filter(([n]) => n);
+  }).sort((a, b) => b[0].length - a[0].length);
+}
+async function loadSynonyms() {
+  try {
+    const r = await fetch('/api/synonyms', { cache: 'no-store' });
+    const d = r.ok ? await r.json() : null;
+    const merged = mergeSaved(d);
+    if (merged) { buildAliases(merged); return; }
+  } catch { /* 伺服器沒回應就用預設 */ }
+  buildAliases(DEFAULT_COMMANDS);
+}
+// 設定頁存檔時通知這個網頁重新載入同義字
+try { new BroadcastChannel('kolob-synonyms').onmessage = () => loadSynonyms(); } catch { /* 舊瀏覽器 */ }
 const SCENES = ['earth-view', 'lunar-toggle', 'solar-toggle'];
 // 動作，不是開關（只說名稱就執行，提示不加「切換」）
-const ONCE = new Set(['speed', 'shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'panel-up', 'panel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush',
+const ONCE = new Set(['speed', 'lang', 'synonyms', 'shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'panel-up', 'panel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush',
   'dir:0', 'dir:45', 'dir:90', 'dir:135', 'dir:180', 'dir:225', 'dir:270', 'dir:315']);
 
 // 辨識結果偶爾是簡體字
@@ -83,13 +39,25 @@ const SIMP = { 万: '萬', 两: '兩', 点: '點', 滚: '滾', 卷: '捲', 栏: 
   设: '設', 单: '單', 乐: '樂', 纬: '緯', 线: '線', 标: '標', 卫: '衛', 阳: '陽', 视: '視', 拟: '擬', 轨: '軌', 边: '邊', 层: '層',
   风: '風', 温: '溫', 气: '氣', 显: '顯', 启: '啟', 闭: '閉', 进: '進', 乌: '烏', 场: '場', 经: '經', 观: '觀', 动: '動', 掉: '掉',
   范: '範', 盘: '盤', 罗: '羅', 览: '覽', 号: '號', 声: '聲', 控: '控', 语: '語', 统: '統', 华: '華', 慧: '慧', 会: '會', 东: '東', 雾: '霧' };
-const normalize = (t) => [...t.toLowerCase()].map((c) => SIMP[c] ?? c).join('').replace(/[\s，。、！？,!?「」]|\.(?!\d)/g, ''); // 數字中間的小數點留著（1.5 萬）
+const normalize = (t) => [...t.toLowerCase()].map((c) => SIMP[c] ?? c).join('').replace(/[\s，。、！？,!?「」'’-]|\.(?!\d)/g, ''); // 數字中間的小數點留著（1.5 萬）
+buildAliases(DEFAULT_COMMANDS);
+loadSynonyms();
+
+// 英文的開／關：先換成「開」「關」再去掉空白（要用單字邊界，不然 moon、horizon 裡的 on 會被切開）
+const enOnOff = (t) => t.toLowerCase()
+  .replace(/\b(turn|switch)\s+(on|off)\b/g, '$2')
+  .replace(/\b(on|open|show|enable)\b/g, ' 開 ')
+  .replace(/\b(off|close|hide|disable)\b/g, ' 關 ');
 
 // 「加速100」「加速模擬一千倍」「加快到 1.5 萬」：帶數字 = 直接設成那個倍速。
 // 「加速一點／一下／一些」是「快一點」，不是 1 倍
 const SPEED_RE = /(?:加速模擬|加速|加快|倍速)(?:到|至|成|為)?([\d.]+[十百千萬]*|[零〇一二兩三四五六七八九十百千萬](?:[零〇一二兩三四五六七八九十百千萬]|點(?=[零〇一二三四五六七八九]))*)(?!\d|[點下些])/;
 // 「加速最高」「加速到最大」「加速模擬最快」：滑桿拉到最右邊（上限依畫面）
 const SPEED_MAX_RE = /(?:加速模擬|加速|加快|倍速)(?:到|至|成|為)?最(?:高|大|快)(?:值|倍速|倍|速)?/;
+// 英文：「speed 100」「speed up to 1000」「faster 5k」「speed 2 thousand」「100 times faster」
+const SPEED_EN_RE = /(?:speedup|speed|faster|simulation|simulate|accelerate)(?:to|at|by|x)?([\d.]+)(k|thousand|hundred|million)?(?:x|times)?|([\d.]+)(k|thousand|hundred)?(?:x|times)(?:faster|speed)/;
+const SPEED_MAX_EN_RE = /(?:speedup|speed|faster|simulation)(?:to|at)?(?:the)?(?:max|maximum|fastest|top|full)(?:speed)?|(?:max|maximum|top|full)(?:imum)?speed/;
+const EN_UNITS = { k: 1000, thousand: 1000, hundred: 100, million: 1e6 };
 const DIGITS = { 零: 0, 〇: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 const UNITS = { 十: 10, 百: 100, 千: 1000 };
 function parseNumber(t) {
@@ -108,44 +76,64 @@ function parseNumber(t) {
   }
   return v + (d ?? 0) * (unit > 10 ? unit / 10 : 1); // 一百五 = 150、一百零五 = 105
 }
+// 回傳 { id, name, value, re }（re = 比到的那段，切掉後才找其他指令）
 function findSpeed(text) {
-  if (SPEED_MAX_RE.test(text)) return { id: 'speed', name: '加速最高', value: Infinity };
+  const max = L('加速最高', 'speed max');
+  if (SPEED_MAX_RE.test(text)) return { id: 'speed', name: max, value: Infinity, re: SPEED_MAX_RE };
+  if (SPEED_MAX_EN_RE.test(text)) return { id: 'speed', name: max, value: Infinity, re: SPEED_MAX_EN_RE };
+  let value = NaN, re = null;
   const m = text.match(SPEED_RE);
-  const value = m ? parseNumber(m[1]) : NaN;
-  return value > 0 && Number.isFinite(value) ? { id: 'speed', name: `加速${value}倍`, value } : null;
+  if (m) { value = parseNumber(m[1]); re = SPEED_RE; }
+  else {
+    const e = text.match(SPEED_EN_RE);
+    if (e) { value = Number(e[1] ?? e[3]) * (EN_UNITS[e[2] ?? e[4]] ?? 1); re = SPEED_EN_RE; }
+  }
+  return value > 0 && Number.isFinite(value) ? { id: 'speed', name: L(`加速${value}倍`, `speed ${value}x`), value, re } : null;
 }
 
-function findTarget(text) {
+// 設定列捲動：「設定」「齒輪」（和同音誤認）後面接「上／下」就是捲動，不管後面辨識成什麼字
+// （「設定上捲」常被聽成「設定上卷」「設定上傳」「設定上」，以前會變成開關設定選單）
+const PANEL_RE = /(?:設定|齒輪|尺輪|持輪|次輪|齒論|吃論|赤輪|側欄|選單)(?:列表|列|欄)?(?:往|向)?(上|下)(?:捲動|捲|滾動|滾|傳|轉|面|拉)?/;
 
-  for (const [alias, id, name] of ALIASES) if (text.includes(alias)) return { id, name };
+function findTarget(text) {
+  for (const [alias, id, name] of ALIASES) if (text.includes(alias)) return { id, name, alias };
   return null;
 }
 
 // 「星鏈開銀河關」→ [[星鏈, on], [銀河, off]]；「打開星鏈」的「開」在前面也可以；沒說開關就切換
 // 含「關」字的關機、關閉程式指令：一般的切段會把「關機」切成「關」＋「機」，所以先整句比對（確定、取消要排在前面）
 const POWER = [
-  [/取消關機|不要關機|停止關機|取消關閉|不要關閉|^取消$/, 'power-cancel', '取消'],
-  [/確定關機|確認關機|確定要關機/, 'shutdown-confirm', '確定關機'],
-  [/確定關閉|確認關閉|確定結束|確認結束/, 'quit-confirm', '確定關閉'],
-  [/關閉程式|關掉程式|結束程式|離開程式|程式關|關閉這個程式|quitapp|exitapp/, 'quit-ask', '關閉程式'],
-  [/關機|關閉電腦|關掉電腦|關電腦|電腦關|shutdown|shutdowncomputer/, 'shutdown-ask', '關機'],
+  [/取消關機|不要關機|停止關機|取消關閉|不要關閉|^取消$|cancelshutdown|abortshutdown|dontshutdown|cancelquit|^cancel$/, 'power-cancel', '取消', 'cancel'],
+  [/確定關機|確認關機|確定要關機|confirmshutdown|yesshutdown/, 'shutdown-confirm', '確定關機', 'confirm shutdown'],
+  [/確定關閉|確認關閉|確定結束|確認結束|confirmquit|confirmclose|confirmexit|yesquit/, 'quit-confirm', '確定關閉', 'confirm quit'],
+  [/關閉程式|關掉程式|結束程式|離開程式|程式關|關閉這個程式|quitapp|exitapp|closeapp|closeprogram|quitprogram|exitprogram/, 'quit-ask', '關閉程式', 'quit app'],
+  [/關機|關閉電腦|關掉電腦|關電腦|電腦關|shutdown|shutdowncomputer|turnoffcomputer|turnoffthecomputer/, 'shutdown-ask', '關機', 'shutdown'],
 ];
 
 export function parse(raw) {
-  const n = normalize(raw);
-  for (const [re, id, name] of POWER) if (re.test(n)) return [{ id, name, act: 'toggle' }];
-  const parts = n.split(/(開啟|打開|開|關閉|關掉|關)/);
+  for (const [re, id, zh, en] of POWER) if (re.test(normalize(raw))) return [{ id, name: L(zh, en), act: 'toggle' }];
+  const parts = normalize(enOnOff(raw)).split(/(開啟|打開|開|關閉|關掉|關)/);
   const cmds = [];
   let pending = null;
   for (let i = 0; i < parts.length; i += 2) {
     // 加速＋數字後面可以再接別的指令（「加速200星座開」）
     const speed = findSpeed(parts[i]);
-    if (speed) { cmds.push({ ...speed, act: 'toggle' }); parts[i] = parts[i].replace(speed.value === Infinity ? SPEED_MAX_RE : SPEED_RE, ''); }
+    if (speed) { const { re, ...c } = speed; cmds.push({ ...c, act: 'toggle' }); parts[i] = parts[i].replace(re, ''); }
+    const pm = parts[i].match(PANEL_RE);
+    if (pm) {
+      const id = pm[1] === '上' ? 'panel-up' : 'panel-down';
+      cmds.push({ id, name: L(id === 'panel-up' ? '設定上捲' : '設定下捲', id === 'panel-up' ? 'settings scroll up' : 'settings scroll down'), act: 'toggle' });
+      parts[i] = parts[i].replace(PANEL_RE, '');
+    }
     const t = findTarget(parts[i]);
     const word = parts[i + 1];
     const act = word ? (word.includes('開') ? 'on' : 'off') : null;
-    if (t) { cmds.push({ ...t, act: act ?? pending ?? 'toggle' }); pending = null; }
-    else if (act) pending = act;
+    // 前面已經有一個還沒用掉的開／關（「打開銀河」「turn off constellations and show …」），這段用它，
+    // 後面的開／關留給下一段；不然用後面的（「星鏈開銀河關」）
+    if (t) {
+      if (pending) { cmds.push({ ...t, act: pending }); pending = act; }
+      else { cmds.push({ ...t, act: act ?? 'toggle' }); pending = null; }
+    } else if (act) pending = act;
   }
   return cmds;
 }
@@ -169,9 +157,21 @@ function apply(c) {
     return true;
   }
   if (id === 'home') return Boolean(window.kolob?.goHome());
+  // 語言：說「英文／English」換英文、「中文／Chinese」換中文，「語言」切換（會重新整理頁面）
+  if (id === 'lang') {
+    const a = c.alias ?? '';
+    const next = /英文|english/.test(a) ? 'en' : /中文|chinese/.test(a) ? 'zh' : isEn ? 'zh' : 'en';
+    setTimeout(() => setLang(next), 900); // 先讓提示顯示一下
+    return true;
+  }
+  if (id === 'synonyms') {
+    const w = window.open('synonyms.html', '_blank');
+    if (!w) setTimeout(() => toast(L('🎤 瀏覽器擋住了新分頁：請按側欄的「同義字」', '🎤 The browser blocked the new tab: press "Synonyms" in the sidebar'), 'err', 5000), 0);
+    return true;
+  }
   if (id.startsWith('dir:')) {
     const r = window.kolob?.faceDir(Number(id.slice(4)));
-    setTimeout(() => toast(r ? `🎤 ${r}` : '🎤 方位只能在「仰望」時用（先說「仰望」）', r ? 'ok' : 'err', 3500), 0);
+    setTimeout(() => toast(r ? `🎤 ${r}` : L('🎤 方位只能在「仰望」時用（先說「仰望」）', '🎤 Directions only work in the sky view (say "look up" first)'), r ? 'ok' : 'err', 3500), 0);
     return true;
   }
   if (id === 'speed') {
@@ -226,8 +226,13 @@ function apply(c) {
 const FEMALE = [/曉臻|HsiaoChen/i, /曉雨|HsiaoYu/i, /Yating/i, /Hanhan/i, /Google 國語/, /晓晓|Xiaoxiao/i, /晓伊|Xiaoyi/i, /Huihui/i, /Yaoyao/i, /Google 普通话/, /Tingting/i, /Meijia/i];
 const MALE = /Zhiwei|YunJhe|Yunxi|Yunyang|Kangkang|Yunjian|雲哲|云希|云健|云扬|云夏|雲龍/i;
 let speakingUntil = 0;
+const FEMALE_EN = [/Aria/i, /Jenny/i, /Ava/i, /Emma/i, /Michelle/i, /Zira/i, /Google US English/i, /Samantha/i];
 function pickVoice() {
   const voices = speechSynthesis.getVoices();
+  if (isEn) {
+    for (const re of FEMALE_EN) { const v = voices.find((x) => re.test(x.name) && /^en/i.test(x.lang)); if (v) return v; }
+    return voices.find((v) => /^en[-_]US/i.test(v.lang)) ?? voices.find((v) => /^en/i.test(v.lang)) ?? null;
+  }
   for (const re of FEMALE) { const v = voices.find((x) => re.test(x.name)); if (v) return v; }
   return voices.find((v) => /zh[-_]TW/i.test(v.lang) && !MALE.test(v.name))
     ?? voices.find((v) => /^zh/i.test(v.lang) && !MALE.test(v.name)) ?? null;
@@ -235,9 +240,9 @@ function pickVoice() {
 const speakable = (t) => t.replace(/・/g, '，').replace(/°/g, '度').replace(/(\d)\s*km\b/g, '$1 公里').replace(/×/g, '倍')
   .replace(/＋/g, '加').replace(/／/g, '或').replace(/CC BY 4\.0/g, '').replace(/[（(]\s*[)）]/g, '');
 function readHint() {
-  if (!window.speechSynthesis) { toast('🔈 這個瀏覽器不能念文字', 'err'); return; }
+  if (!window.speechSynthesis) { toast(L('🔈 這個瀏覽器不能念文字', '🔈 This browser cannot read text aloud'), 'err'); return; }
   const text = $('hint')?.textContent.trim();
-  if (!text) { toast('🔈 跑馬燈現在沒有文字', 'err'); return; }
+  if (!text) { toast(L('🔈 跑馬燈現在沒有文字', '🔈 The hint bar is empty'), 'err'); return; }
   speechSynthesis.cancel();
   const v = pickVoice();
   // 依標點切成 60 字以內的段落排隊念
@@ -249,7 +254,7 @@ function readHint() {
   for (const c of chunks.filter((c) => c.trim())) {
     const u = new SpeechSynthesisUtterance(c);
     if (v) u.voice = v;
-    u.lang = v?.lang ?? 'zh-TW';
+    u.lang = v?.lang ?? L('zh-TW', 'en-US');
     u.rate = 0.92; // 慢一點、音調稍高一點比較溫柔
     u.pitch = 1.1;
     u.volume = 1;
@@ -257,7 +262,7 @@ function readHint() {
     speechSynthesis.speak(u);
   }
   speakingUntil = performance.now() + 1500; // speechSynthesis.speaking 還沒變 true 之前
-  setTimeout(() => toast(`🔈 ${v ? v.name.replace(/^Microsoft\s*/, '').replace(/\s*(Online|-).*$/, '') : '預設聲音'} 念跑馬燈中…（說「安靜」停止）`, 'ok', 4000), 0);
+  setTimeout(() => toast(`🔈 ${v ? v.name.replace(/^Microsoft\s*/, '').replace(/\s*(Online|-).*$/, '') : L('預設聲音', 'default voice')}${L(' 念跑馬燈中…（說「安靜」停止）', ' reading the hint… (say "quiet" to stop)')}`, 'ok', 4000), 0);
 }
 function hush() { window.speechSynthesis?.cancel(); speakingUntil = performance.now() + 500; }
 const speaking = () => Boolean(window.speechSynthesis?.speaking) || performance.now() < speakingUntil;
@@ -301,13 +306,13 @@ async function fullscreen(act) {
   const want = act === 'toggle' ? !cur : act === 'on';
   if (want === cur) return;
   if (!want && document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-  if (!document.hasFocus()) { toast('🎤 這個網頁不是最前面的視窗，不按 F11（先點一下網頁）', 'err', 5000); return; }
+  if (!document.hasFocus()) { toast(L('🎤 這個網頁不是最前面的視窗，不按 F11（先點一下網頁）', '🎤 This page is not the foreground window, F11 not sent (click the page first)'), 'err', 5000); return; }
   if (await pressF11()) return;
-  if (!want) { toast('🎤 按 F11 或 Esc 離開全螢幕', 'err', 5000); return; }
+  if (!want) { toast(L('🎤 按 F11 或 Esc 離開全螢幕', '🎤 Press F11 or Esc to leave full screen'), 'err', 5000); return; }
   document.documentElement.requestFullscreen?.().catch(() => {
     if (fsArmed) return;
     fsArmed = true;
-    toast('🎤 瀏覽器規定要點一下才能全螢幕：點畫面任何地方（或按任一鍵）', 'err', 8000);
+    toast(L('🎤 瀏覽器規定要點一下才能全螢幕：點畫面任何地方（或按任一鍵）', '🎤 The browser needs a click for full screen: click anywhere (or press a key)'), 'err', 8000);
     const go = () => {
       fsArmed = false;
       removeEventListener('pointerdown', go, true);
@@ -333,7 +338,8 @@ function powerBox() {
     box = document.createElement('div');
     box.id = 'power-box';
     box.setAttribute('role', 'alertdialog');
-    box.innerHTML = '<p class="msg"></p><p class="sub"></p><div class="btns"><button type="button" class="ok"></button><button type="button" class="no">取消</button></div>';
+    box.innerHTML = '<p class="msg"></p><p class="sub"></p><div class="btns"><button type="button" class="ok"></button><button type="button" class="no"></button></div>';
+    box.querySelector('.no').textContent = L('取消', 'Cancel');
     box.querySelector('.ok').addEventListener('click', () => power(powerAsk?.kind === 'quit' ? 'quit-confirm' : 'shutdown-confirm'));
     box.querySelector('.no').addEventListener('click', () => power('power-cancel'));
     document.body.append(box);
@@ -361,9 +367,9 @@ async function power(id) {
   if (id === 'shutdown-ask' || id === 'quit-ask') {
     const kind = id === 'shutdown-ask' ? 'shutdown' : 'quit';
     clearTimeout(powerAsk?.timer);
-    powerAsk = { kind, until: now + CONFIRM_MS, timer: setTimeout(() => { powerAsk = null; hidePower(); toast('🎤 沒有確認，取消了', 'ok'); }, CONFIRM_MS) };
-    if (kind === 'shutdown') showPower('要關閉電腦嗎？', '10 秒內說「確定關機」或按下面的按鈕；沒確認就取消', '確定關機');
-    else showPower('要關閉這個程式嗎？', '會關掉這個網頁、停止伺服器（背景資料收集也會停）。10 秒內說「確定關閉」或按下面的按鈕', '確定關閉');
+    powerAsk = { kind, until: now + CONFIRM_MS, timer: setTimeout(() => { powerAsk = null; hidePower(); toast(L('🎤 沒有確認，取消了', '🎤 Not confirmed, cancelled'), 'ok'); }, CONFIRM_MS) };
+    if (kind === 'shutdown') showPower(L('要關閉電腦嗎？', 'Shut down the computer?'), L('10 秒內說「確定關機」或按下面的按鈕；沒確認就取消', 'Say "confirm shutdown" or press the button within 10 s; otherwise it is cancelled'), L('確定關機', 'Confirm shutdown'));
+    else showPower(L('要關閉這個程式嗎？', 'Quit this app?'), L('會關掉這個網頁、停止伺服器（背景資料收集也會停）。10 秒內說「確定關閉」或按下面的按鈕', 'Closes this page and stops the server (background data collection stops too). Say "confirm quit" or press the button within 10 s'), L('確定關閉', 'Confirm quit'));
     return;
   }
   if (id === 'power-cancel') {
@@ -373,7 +379,7 @@ async function power(id) {
       clearInterval(powerTick);
       shutdownAt = 0;
       const r = await postPower('/api/shutdown-cancel');
-      showPower(r ? '已取消關機' : '取消失敗：請在命令列執行 shutdown /a', '', null);
+      showPower(r ? L('已取消關機', 'Shutdown cancelled') : L('取消失敗：請在命令列執行 shutdown /a', 'Cancel failed: run shutdown /a in a command prompt'), '', null);
       setTimeout(hidePower, 3000);
     } else hidePower();
     return;
@@ -382,24 +388,24 @@ async function power(id) {
   const kind = id === 'shutdown-confirm' ? 'shutdown' : 'quit';
   if (!powerAsk || powerAsk.kind !== kind || now > powerAsk.until) {
     // 延到下一輪：handle() 執行完會再蓋一次「聽到什麼」的提示
-    setTimeout(() => toast(`🎤 要先說「${kind === 'shutdown' ? '關機' : '關閉程式'}」，再說「確定」`, 'err', 4000), 0);
+    setTimeout(() => toast(L(`🎤 要先說「${kind === 'shutdown' ? '關機' : '關閉程式'}」，再說「確定」`, `🎤 Say "${kind === 'shutdown' ? 'shutdown' : 'quit app'}" first, then confirm`), 'err', 4000), 0);
     return;
   }
   clearTimeout(powerAsk.timer);
   powerAsk = null;
-  if (!document.hasFocus() && kind === 'quit') { showPower('這個網頁不是最前面的視窗', '先點一下網頁再說一次', null); setTimeout(hidePower, 4000); return; }
+  if (!document.hasFocus() && kind === 'quit') { showPower(L('這個網頁不是最前面的視窗', 'This page is not the foreground window'), L('先點一下網頁再說一次', 'Click the page and say it again'), null); setTimeout(hidePower, 4000); return; }
   if (kind === 'quit') {
     const r = await postPower('/api/quit');
-    showPower(r ? '程式關閉中…' : '關閉失敗（伺服器沒有回應）', r ? '網頁和伺服器都會關掉；要再開請執行 start.cmd' : '', null);
+    showPower(r ? L('程式關閉中…', 'Quitting…') : L('關閉失敗（伺服器沒有回應）', 'Quit failed (no response from the server)'), r ? L('網頁和伺服器都會關掉；要再開請執行 start.cmd', 'The page and server will close; run start.cmd to start again') : '', null);
     if (!r) setTimeout(hidePower, 4000);
     return;
   }
   const r = await postPower('/api/shutdown');
-  if (!r) { showPower('關機失敗', '伺服器沒有回應，或不是 Windows', null); setTimeout(hidePower, 4000); return; }
+  if (!r) { showPower(L('關機失敗', 'Shutdown failed'), L('伺服器沒有回應，或不是 Windows', 'No response from the server, or not Windows'), null); setTimeout(hidePower, 4000); return; }
   shutdownAt = performance.now() + r.seconds * 1000;
   const tick = () => {
     const left = Math.max(0, Math.ceil((shutdownAt - performance.now()) / 1000));
-    showPower(`${left} 秒後關機`, '說「取消關機」或按「取消」；沒存檔的程式 Windows 會等你處理', null);
+    showPower(L(`${left} 秒後關機`, `Shutting down in ${left} s`), L('說「取消關機」或按「取消」；沒存檔的程式 Windows 會等你處理', 'Say "cancel shutdown" or press Cancel; Windows waits for unsaved programs'), null);
   };
   tick();
   clearInterval(powerTick);
@@ -428,12 +434,12 @@ function handle(alternatives) {
     if (speaking()) cmds = cmds.filter((c) => c.id === 'hush' || (c.id === 'read-hint' && c.act === 'off'));
     if (!cmds.length) continue;
     const done = cmds.filter(apply);
-    const verb = { on: '開', off: '關', toggle: '切換' };
-    toast(`🎤 ${alt}　→　${done.map((c) => `${c.name}${ONCE.has(c.id) && c.act === 'toggle' ? '' : verb[c.state ?? c.act]}`).join('、') || '按鈕不能用'}`, done.length ? 'ok' : 'err');
+    const verb = isEn ? { on: ' on', off: ' off', toggle: ' toggled' } : { on: '開', off: '關', toggle: '切換' };
+    toast(`🎤 ${alt}　→　${done.map((c) => `${c.name}${ONCE.has(c.id) && c.act === 'toggle' ? '' : verb[c.state ?? c.act]}`).join(L('、', ', ')) || L('按鈕不能用', 'button unavailable')}`, done.length ? 'ok' : 'err');
     return;
   }
   if (speaking()) return;
-  toast(`🎤 ${alternatives[0]}　（聽不懂，例如說「星鏈開」「月球開」「齒輪關」）`, 'err');
+  toast(`🎤 ${alternatives[0]}　${L('（聽不懂，例如說「星鏈開」「月球開」「齒輪關」）', '(not understood; try "Starlink on", "moon", "settings off")')}`, 'err');
 }
 
 let rec = null;
@@ -456,7 +462,7 @@ function setListening(v) {
 }
 
 // 把指令組回一句話（「星鏈開銀河關」暫定時先執行了星鏈開，最後結果只剩「銀河關」要執行）
-const cmdsText = (cmds) => cmds.map((c) => `${c.name}${c.act === 'on' ? '開' : c.act === 'off' ? '關' : ''}`).join('');
+const cmdsText = (cmds) => cmds.map((c) => `${c.name}${c.act === 'on' ? L('開', ' on') : c.act === 'off' ? L('關', ' off') : ''}`).join(' ');
 
 // 執行一段話裡還沒執行過的指令
 function runFrom(key, alternatives) {
@@ -481,7 +487,7 @@ function makeRec() {
   if (rec) { rec.onend = rec.onerror = rec.onresult = rec.onstart = null; try { rec.abort(); } catch { /* 已經停了 */ } }
   setListening(false);
   rec = new SR();
-  rec.lang = 'zh-TW';
+  rec.lang = L('zh-TW', 'en-US'); // 英文介面聽英文（中文的說法也還是比得到，例如辨識成拼音以外的英文字）
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 3;
@@ -515,14 +521,14 @@ function makeRec() {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       if (!everStarted) {
         setVoice(false);
-        toast('🎤 麥克風被瀏覽器擋住了：網址列左邊的鎖頭 → 允許麥克風，再按一次「音控」', 'err', 6000);
+        toast(L('🎤 麥克風被瀏覽器擋住了：網址列左邊的鎖頭 → 允許麥克風，再按一次「音控」', '🎤 The microphone is blocked: click the lock icon left of the address bar → allow microphone, then press Voice again'), 'err', 6000);
       } else retryMs = 3000; // 用過了才被擋，多半是分頁在背景，等一下再試
     } else if (e.error === 'network') {
       retryMs = 5000;
-      toast('🎤 語音辨識要連網路（Chrome／Edge 用線上服務），5 秒後重試', 'err');
+      toast(L('🎤 語音辨識要連網路（Chrome／Edge 用線上服務），5 秒後重試', '🎤 Speech recognition needs the internet; retrying in 5 s'), 'err');
     } else if (e.error === 'audio-capture') {
       retryMs = 5000;
-      toast('🎤 抓不到麥克風（被其他程式占用或拔掉了？），5 秒後重試', 'err');
+      toast(L('🎤 抓不到麥克風（被其他程式占用或拔掉了？），5 秒後重試', '🎤 No microphone (in use by another app or unplugged?); retrying in 5 s'), 'err');
     }
     // no-speech（一陣子沒人說話）、aborted（自己重新開始）不用處理，onend 會接著重新開始
   };
@@ -554,7 +560,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (on && !document.hidden && !listening) scheduleRestart(0); });
 
 export function setVoice(next) {
-  if (next && !SR) { toast('🎤 這個瀏覽器不支援語音辨識，請用 Chrome 或 Edge', 'err'); next = false; }
+  if (next && !SR) { toast(L('🎤 這個瀏覽器不支援語音辨識，請用 Chrome 或 Edge', '🎤 This browser has no speech recognition; use Chrome or Edge'), 'err'); next = false; }
   on = next;
   localStorage.setItem('voice-enabled', on ? '1' : '0');
   $('voice-toggle')?.setAttribute('aria-pressed', String(on));
@@ -564,7 +570,7 @@ export function setVoice(next) {
     retryMs = 300;
     if (!rec) makeRec();
     scheduleRestart(0);
-    toast('🎤 音控開了：說「齒輪開」「月球開」「星鏈關」…', 'ok');
+    toast(L('🎤 音控開了：說「齒輪開」「月球開」「星鏈關」…', '🎤 Voice on: say "settings on", "moon", "Starlink off"…'), 'ok');
   } else if (rec) {
     rec.onend = null;
     try { rec.abort(); } catch { /* 已經停了 */ }
@@ -575,7 +581,7 @@ export function setVoice(next) {
 
 const btn = $('voice-toggle');
 if (btn) {
-  if (!SR) btn.title += '（這個瀏覽器不支援，請用 Chrome 或 Edge）';
+  if (!SR) btn.title += L('（這個瀏覽器不支援，請用 Chrome 或 Edge）', ' (not supported in this browser; use Chrome or Edge)');
   btn.addEventListener('click', () => setVoice(!on));
 }
 const q = new URLSearchParams(location.search).get('voice');

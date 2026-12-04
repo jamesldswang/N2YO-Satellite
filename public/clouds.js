@@ -3,6 +3,7 @@
 // 所以在 shader 裡把雲球上每一點的經緯度用 CGMS 標準公式換成圖上的位置再取樣。
 // 紅外線越亮代表越冷（雲頂越高），亮度轉成雲的不透明度。
 import * as THREE from 'three';
+import { L } from './i18n.js';
 
 const REFRESH_MS = 10 * 60e3;   // 氣象署每 10 分鐘出一張
 const TEX_SIZE = 2750;          // 原圖 5500，縮一半（約 4 公里一格）省下 GPU 記憶體
@@ -128,7 +129,7 @@ export class CloudLayer {
 
   // 下載最新的一張
   async load() {
-    if (!this.live) this.status = '雲圖下載中…';
+    if (!this.live) this.status = L('雲圖下載中…', 'Downloading cloud imagery…');
     try {
       const res = await fetch('/api/clouds', { cache: 'no-store' });
       if (!res.ok) {
@@ -147,7 +148,7 @@ export class CloudLayer {
       if (old) disposeTex(old.tex);
       this.updateFlow();
     } catch (err) {
-      this.status = this.live ? '' : `雲圖載入失敗：${err.message}`;
+      this.status = this.live ? '' : `${L('雲圖載入失敗：', 'Cloud imagery failed: ')}${err.message}`;
       console.warn('雲圖載入失敗', err);
     }
   }

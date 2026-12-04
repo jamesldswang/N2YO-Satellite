@@ -122,6 +122,7 @@
           <button id="hint-toggle" type="button" aria-pressed="true" title="畫面最下面的操作說明跑馬燈（音控說「念跑馬燈」會用女聲念出來）">跑馬燈</button>
           <button id="voice-toggle" type="button" aria-pressed="false" title="音控：用麥克風說「齒輪開」「月球開」「星鏈關」「打開銀河」，按鈕名稱加「開」或「關」都可以，一句可以講好幾個；說「全螢幕」切換全螢幕（同 F11）；說「念跑馬燈」用女聲念出下面的說明、「安靜」停止；說「文字關」只留 ⚙、其他文字全部藏起來（「文字開」恢復）；說「音控關」停止（Chrome／Edge 的語音辨識，要網路）">🎤 音控</button>
           <a id="esg-link" class="btn" href="esg.html" target="_blank" rel="noopener" title="衛星、太空站、地球、月球、太陽系的 ESG（環境、社會、治理）儀表板">ESG 儀表板</a>
+          <a id="synonyms-link" class="btn" href="synonyms.html" target="_blank" rel="noopener" title="音控的同義字設定：列出中英文的說法和動作，可以查詢、新增、修改、刪除">同義字</a>
         </div>
       </section>
       <section class="group">
@@ -134,6 +135,13 @@
           <button id="sim-toggle" type="button" aria-pressed="false">加速模擬</button>
           <input id="sim-speed" type="range" min="0" max="1000" step="1" value="213" aria-label="模擬倍速（對數刻度，1–50000 倍）" hidden>
           <output id="sim-rate" for="sim-speed" hidden>10×</output>
+        </div>
+      </section>
+      <section class="group" id="lang-group">
+        <h2>語言</h2>
+        <div class="segmented" role="group" aria-label="Language">
+          <button id="lang-zh" type="button" title="繁體中文（音控聽中文）">繁中</button>
+          <button id="lang-en" type="button" title="English (voice control listens in English)">English</button>
         </div>
       </section>
     </div>

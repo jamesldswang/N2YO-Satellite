@@ -707,12 +707,76 @@ function powerCmd(req, res, action) {
     { windowsHide: true, timeout: 10000 }, done), 600);
 }
 
+// 音控同義字（synonyms.html 設定頁）：使用者改過的整份指令表存在資料資料夾的 voice-synonyms.json，
+// 沒有這個檔就回 { commands: null }（網頁用 voice-commands.js 的預設）。存檔、還原預設只接受本機這個網頁（同 F11）
+const SYNONYMS_FILE = path.join(CACHE_DIR, 'voice-synonyms.json');
+const SYN_MAX_BYTES = 512 * 1024;
+function cleanCommands(list) {
+  if (!Array.isArray(list) || list.length > 500) return null;
+  const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const words = (v) => (Array.isArray(v) ? v.map((w) => str(w, 60)).filter(Boolean).slice(0, 300) : []);
+  const out = [];
+  for (const c of list) {
+    const id = str(c?.id, 40);
+    if (!/^[\w:.-]+$/.test(id)) return null;
+    out.push({ id, zh: words(c.zh), en: words(c.en), desc: str(c.desc, 200), descEn: str(c.descEn, 200) });
+  }
+  return out;
+}
+// 存檔時預設表有哪些動作：之後新版加的動作不在裡面，網頁會自動補上預設說法
+const cleanIds = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && /^[\w:.-]{1,40}$/.test(x)).slice(0, 500) : []);
+function synonymsApi(req, res) {
+  if (req.method === 'GET') {
+    let commands = null, savedAt = null, knownIds = [];
+    try {
+      const d = JSON.parse(fs.readFileSync(SYNONYMS_FILE, 'utf8'));
+      commands = cleanCommands(d.commands);
+      savedAt = d.savedAt ?? null;
+      knownIds = cleanIds(d.knownIds);
+    } catch { /* 沒存過或壞掉：用預設 */ }
+    sendJson(res, 200, { commands, savedAt, knownIds });
+    return;
+  }
+  if (!sameLocalOrigin(req)) { sendJson(res, 403, { error: 'forbidden' }); return; }
+  if (req.method === 'DELETE') {
+    fs.rm(SYNONYMS_FILE, { force: true }, (err) => sendJson(res, err ? 500 : 200, err ? { error: '刪除失敗' } : { ok: true }));
+    return;
+  }
+  if (req.method !== 'PUT') { res.writeHead(405).end(); return; }
+  let size = 0;
+  const chunks = [];
+  req.on('data', (c) => {
+    size += c.length;
+    if (size > SYN_MAX_BYTES) { sendJson(res, 413, { error: '太大' }); req.destroy(); return; }
+    chunks.push(c);
+  });
+  req.on('end', () => {
+    if (size > SYN_MAX_BYTES) return;
+    let commands, knownIds = [];
+    try {
+      const d = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      commands = cleanCommands(d.commands);
+      knownIds = cleanIds(d.knownIds);
+    } catch { commands = null; }
+    if (!commands) { sendJson(res, 400, { error: '格式不對' }); return; }
+    const savedAt = new Date().toISOString();
+    try {
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      const tmp = `${SYNONYMS_FILE}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ savedAt, knownIds, commands }, null, 1));
+      fs.renameSync(tmp, SYNONYMS_FILE);
+      sendJson(res, 200, { ok: true, savedAt, count: commands.length });
+    } catch { sendJson(res, 500, { error: '存檔失敗' }); }
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
   if (pathname === '/api/f11' && req.method === 'POST') { pressF11(req, res); return; }
   if (pathname === '/api/shutdown' && req.method === 'POST') { powerCmd(req, res, 'shutdown'); return; }
   if (pathname === '/api/shutdown-cancel' && req.method === 'POST') { powerCmd(req, res, 'cancel'); return; }
   if (pathname === '/api/quit' && req.method === 'POST') { powerCmd(req, res, 'quit'); return; }
+  if (pathname === '/api/synonyms') { synonymsApi(req, res); return; }
   if (req.method !== 'GET') { res.writeHead(405).end(); return; }
 
   if (pathname === '/api/config') {

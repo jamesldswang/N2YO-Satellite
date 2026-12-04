@@ -5,6 +5,7 @@
 // - 大小是示意：行星放大很多倍，月亮離地球的距離也放大（真實比例下月亮貼在地球上看不出來）。
 // 場景座標：黃道 x（春分點）→ +X，黃道北極 → +Y，黃道 y → −Z（從 +Y 往下看，行星逆時針公轉）。
 import * as THREE from 'three';
+import { L } from './i18n.js';
 import { makeStarSky, ECLIPTIC_TILT } from './starfield.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PLANETS, planetPosition, planetOrbit } from './planets.js';
@@ -94,7 +95,7 @@ export class SolarSystem {
     this.labelsEl.hidden = true;
     // 放在地球畫面標籤層的後面（同一層），才不會蓋到右邊的清單
     document.getElementById('labels').after(this.labelsEl);
-    this.items = [{ name: '太陽', pos: new THREE.Vector3(), r: SUN_R, scale: 1, label: this.makeLabel('太陽 Sun', 'sun') }];
+    this.items = [{ name: '太陽', pos: new THREE.Vector3(), r: SUN_R, scale: 1, label: this.makeLabel(L('太陽 Sun', 'Sun'), 'sun') }];
 
     this.planets = PLANETS.map((p) => {
       const look = LOOK[p.id];
@@ -111,7 +112,7 @@ export class SolarSystem {
         new THREE.LineBasicMaterial({ color: p.id === 'earth' ? 0x6f9fe0 : 0x8a96a8, transparent: true, opacity: 0.4 }),
       );
       this.scene.add(holder, orbit);
-      const item = { p, mesh, holder, orbit, pos: holder.position, r: look.r, scale: 1, label: this.makeLabel(`${p.name} ${p.en}`, p.id === 'earth' ? 'earth' : '') };
+      const item = { p, mesh, holder, orbit, pos: holder.position, r: look.r, scale: 1, label: this.makeLabel(L(`${p.name} ${p.en}`, p.en), p.id === 'earth' ? 'earth' : '') };
       this.items.push(item);
       return item;
     });
@@ -126,7 +127,7 @@ export class SolarSystem {
       new THREE.LineBasicMaterial({ color: 0x9fb4d0, transparent: true, opacity: 0.45 }),
     );
     this.scene.add(this.moon, this.moonOrbit);
-    this.moonItem = { pos: this.moon.position, r: MOON_R, scale: 1, label: this.makeLabel('月亮 Moon', 'moon') };
+    this.moonItem = { pos: this.moon.position, r: MOON_R, scale: 1, label: this.makeLabel(L('月亮 Moon', 'Moon'), 'moon') };
     this.items.push(this.moonItem);
 
     // 彗星（app.js「彗星」開關）：軌道線、彗核、兩條彗尾、名稱
@@ -138,7 +139,7 @@ export class SolarSystem {
       );
       vis.group.visible = orbit.visible = false;
       this.scene.add(vis.group, orbit);
-      const item = { c, vis, orbit, pos: new THREE.Vector3(), r: 0.05, scale: 1, label: this.makeLabel(`☄ ${c.name}`, 'comet'), comet: true };
+      const item = { c, vis, orbit, pos: new THREE.Vector3(), r: 0.05, scale: 1, label: this.makeLabel(`☄ ${L(c.name, c.nameEn)}`, 'comet'), comet: true };
       item.label.title = `${c.en}：${c.text}`;
       this.items.push(item);
       return item;

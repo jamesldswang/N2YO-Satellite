@@ -1,0 +1,145 @@
+// 音控指令的預設同義字（voice.js 和同義字設定頁 synonyms.html 共用）。
+// 每一列：id = 要做的事（大多是側欄按鈕的 id），zh／en = 說法（第一個是正式名稱，提示顯示用），
+// desc／descEn = 說明。使用者在 synonyms.html 改過的版本存在伺服器的資料資料夾（/api/synonyms），會蓋過這裡。
+// 比對時說法會去掉空白、轉小寫，長的先比（「衛星雲圖」不會被當成「衛星」）；也收錄常見的同音誤認。
+// 說法後面加「開／關」（英文 on／off、open／close、show／hide）就是開或關，沒說就是切換。
+
+// 設定列捲動的說法：「設定上捲」「齒輪往上捲」「側欄向上滾」…
+const PANEL_PREFIX = ['設定', '設定列', '設定欄', '側欄', '選單', '齒輪', '持輪', '尺輪', '吃論'];
+const panelScroll = (d) => PANEL_PREFIX.flatMap((p) =>
+  [`${d}捲`, `往${d}捲`, `向${d}捲`, `${d}滾`, `往${d}滾`, `向${d}滾`, `滾輪${d}`, `捲${d}`, `往${d}`, `向${d}`].map((s) => p + s));
+
+export const DEFAULT_COMMANDS = [
+  { id: 'settings-toggle', zh: ['齒輪', '設定', '選單', '側欄', '尺輪', '持輪', '次輪', '齒論', '吃論', '赤輪'], en: ['settings', 'gear', 'menu', 'sidebar', 'setting'],
+    desc: '打開／收起左側的設定選單', descEn: 'Open / close the settings sidebar' },
+  { id: 'panel-up', zh: ['設定上捲', '齒輪上捲', ...panelScroll('上').filter((s) => s !== '設定上捲' && s !== '齒輪上捲')], en: ['settings scroll up', 'scroll settings up', 'menu scroll up', 'settings up', 'gear up', 'sidebar up', 'menu up'],
+    desc: '左側設定列的捲軸往上捲（收起時先展開）', descEn: 'Scroll the settings sidebar up (opens it first if closed)' },
+  { id: 'panel-down', zh: ['設定下捲', '齒輪下捲', ...panelScroll('下').filter((s) => s !== '設定下捲' && s !== '齒輪下捲')], en: ['settings scroll down', 'scroll settings down', 'menu scroll down', 'settings down', 'gear down', 'sidebar down', 'menu down'],
+    desc: '左側設定列的捲軸往下捲（收起時先展開）', descEn: 'Scroll the settings sidebar down (opens it first if closed)' },
+  { id: 'panel-toggle', zh: ['衛星清單', '追蹤清單', '清單', '列表'], en: ['satellite list', 'tracking list', 'list', 'panel'],
+    desc: '打開／收起右側的衛星清單', descEn: 'Open / close the satellite list on the right' },
+  { id: 'earth-view', zh: ['地球'], en: ['earth', 'earth view'],
+    desc: '切到地球畫面', descEn: 'Switch to the Earth scene' },
+  { id: 'lunar-toggle', zh: ['月球', '月亮'], en: ['moon', 'lunar', 'moon view'],
+    desc: '切到月球視角（關 = 回地球）', descEn: 'Switch to the Moon scene (off = back to Earth)' },
+  { id: 'solar-toggle', zh: ['太陽系'], en: ['solar system', 'planets'],
+    desc: '切到太陽系畫面（關 = 回地球）', descEn: 'Switch to the solar system scene (off = back to Earth)' },
+  { id: 'view:space', zh: ['太空俯瞰', '俯瞰', '太空'], en: ['space view', 'space', 'from space', 'overview'],
+    desc: '從太空看', descEn: 'View from space' },
+  { id: 'view:sky', zh: ['仰望', '看天空', '天空'], en: ['sky view', 'look up', 'sky'],
+    desc: '站在地面往天空看', descEn: 'Stand on the ground and look at the sky' },
+  { id: 'reset', zh: ['重置視角', '重置', '重設'], en: ['reset view', 'reset'],
+    desc: '鏡頭回到起始位置', descEn: 'Reset the camera' },
+  { id: 'starlink-toggle', zh: ['星鏈', '星鍊', '星練', '星連', 'starlink'], en: ['starlink', 'star link'],
+    desc: '星鏈全部衛星', descEn: 'All Starlink satellites' },
+  { id: 'clouds-toggle', zh: ['衛星雲圖', '雲圖', '雲層'], en: ['satellite clouds', 'cloud map', 'cloud images'],
+    desc: '向日葵衛星紅外線雲圖', descEn: 'Himawari infrared cloud imagery' },
+  { id: 'weather-toggle', zh: ['溫度', '天氣', '風'], en: ['weather', 'temperature', 'wind'],
+    desc: '氣象署測站的氣溫和風', descEn: 'Temperature and wind at CWA stations' },
+  { id: 'sats-toggle', zh: ['人造衛星', '衛星'], en: ['satellites', 'satellite'],
+    desc: '顯示人造衛星', descEn: 'Show satellites' },
+  { id: 'orbits-toggle', zh: ['軌道'], en: ['orbits', 'orbit'],
+    desc: '衛星的軌道線和尾巴', descEn: 'Satellite orbit lines and tails' },
+  { id: 'borders-toggle', zh: ['邊框', '海岸線'], en: ['borders', 'border', 'coastline'],
+    desc: '台灣海岸線', descEn: 'Taiwan coastline' },
+  { id: 'landmarks-toggle', zh: ['地標'], en: ['landmarks', 'landmark', 'marker'],
+    desc: 'My Home 水滴圖標', descEn: 'My Home pin' },
+  { id: 'names-toggle', zh: ['地名'], en: ['place names', 'names'],
+    desc: '地名文字', descEn: 'Place names' },
+  { id: 'shade-toggle', zh: ['光影增強', '光影'], en: ['shading', 'shadows', 'lighting'],
+    desc: '太陽光影增強', descEn: 'Stronger sunlight shading' },
+  { id: 'milkyway-toggle', zh: ['銀河'], en: ['milky way', 'galaxy'],
+    desc: '銀河', descEn: 'Milky Way' },
+  { id: 'const-toggle', zh: ['星座'], en: ['constellations', 'constellation'],
+    desc: '星座連線和名稱', descEn: 'Constellation lines and names' },
+  { id: 'meteors-toggle', zh: ['流星'], en: ['meteors', 'meteor', 'shooting stars'],
+    desc: '流星（仰望）', descEn: 'Meteors (sky view)' },
+  { id: 'comets-toggle', zh: ['彗星', '慧星', '會星'], en: ['comets', 'comet'],
+    desc: '彗星', descEn: 'Comets' },
+  { id: 'skyclouds-toggle', zh: ['白雲', '雲朵', '白色的雲', '積雲', '百雲'], en: ['white clouds', 'clouds'],
+    desc: '仰望時的白雲（模擬）', descEn: 'White clouds in sky view (simulated)' },
+  { id: 'fog-toggle', zh: ['霧氣', '起霧', '大霧', '濃霧', '霧', '霧器'], en: ['fog', 'mist'],
+    desc: '仰望時的霧氣', descEn: 'Fog in sky view' },
+  { id: 'rainbow-toggle', zh: ['彩虹', '彩紅', '採虹', '踩虹', '虹', 'rainbow'], en: ['rainbow'],
+    desc: '彩虹（真實位置）', descEn: 'Rainbow (real position)' },
+  { id: 'storm-toggle', zh: ['烏雲閃電', '閃電', '打雷', '雷雨', '烏雲', '下雨'], en: ['thunderstorm', 'storm', 'lightning', 'thunder', 'rain'],
+    desc: '烏雲、閃電、雷聲、下雨（模擬）', descEn: 'Dark clouds, lightning, thunder, rain (simulated)' },
+  { id: 'geomag-toggle', zh: ['地磁', '磁場'], en: ['magnetic field', 'geomagnetism', 'magnetosphere'],
+    desc: '地球磁場、范艾倫帶', descEn: "Earth's magnetic field, Van Allen belts" },
+  { id: 'aurora-toggle', zh: ['極光'], en: ['aurora', 'northern lights'],
+    desc: '極光', descEn: 'Aurora' },
+  { id: 'grid-toggle', zh: ['經緯線', '經緯'], en: ['grid', 'latitude', 'graticule'],
+    desc: '經緯線', descEn: 'Latitude / longitude lines' },
+  { id: 'altaz-toggle', zh: ['地平格線', '格線'], en: ['sky grid', 'alt az grid'],
+    desc: '仰望時的地平座標格線', descEn: 'Altitude / azimuth grid in sky view' },
+  { id: 'horizon-toggle', zh: ['地平線', '地平綫', '地平面'], en: ['horizon'],
+    desc: '黃色地平線', descEn: 'Yellow horizon line' },
+  { id: 'music-toggle', zh: ['音樂'], en: ['music'],
+    desc: '背景音樂', descEn: 'Background music' },
+  { id: 'spin-toggle', zh: ['地球自轉', '自轉'], en: ['rotation', 'spin', 'earth rotation'],
+    desc: '自轉（太空固定的視角）', descEn: 'Rotation (space-fixed view)' },
+  { id: 'replay-toggle', zh: ['回放'], en: ['replay', 'playback'],
+    desc: '回放雲圖、星鏈歷史', descEn: 'Replay cloud / Starlink history' },
+  { id: 'sim-toggle', zh: ['加速模擬', '模擬'], en: ['simulation', 'simulate'],
+    desc: '加速模擬開關（「加速100」直接設倍速、「加速最高」拉到最高）', descEn: 'Time simulation on/off ("speed 100" sets the rate, "speed max" = fastest)' },
+  { id: 'faster', zh: ['加速', '變快', '快一點', '快點', '加快', '再快', 'speedup', 'quickly', 'quikly', 'faster', 'quick'], en: ['faster', 'speed up', 'quicker', 'quickly', 'quick'],
+    desc: '倍速 ×2', descEn: 'Double the simulation speed' },
+  { id: 'slower', zh: ['減速', '變慢', '慢一點', '慢點', '放慢', '再慢', 'slowdown', 'slowly', 'sloly', 'slower', 'slow'], en: ['slower', 'slow down', 'slowly', 'slow'],
+    desc: '倍速 ÷2（低於 1 倍回到即時）', descEn: 'Halve the simulation speed (below 1× = live)' },
+  { id: 'zoom-in', zh: ['放大', '變大', '拉近', '靠近', '近一點', 'zoomin', 'roomin', '祖母in'], en: ['zoom in', 'closer', 'bigger', 'room in'],
+    desc: '放大（滾輪 5 格）', descEn: 'Zoom in (5 wheel steps)' },
+  { id: 'zoom-out', zh: ['縮小', '變小', '拉遠', '遠一點', 'zoomout', 'roomout', '祖母out'], en: ['zoom out', 'farther', 'further', 'smaller', 'room out'],
+    desc: '縮小（滾輪 5 格）', descEn: 'Zoom out (5 wheel steps)' },
+  { id: 'wheel-up', zh: ['滾輪上', '滾輪往上', '滾輪向上', '滾論上', '滾倫上', '滾動上', '滾動往上', '往上滾', '向上滾', '滾上',
+    '向上捲動', '往上捲動', '向上捲', '往上捲', '捲動向上', '捲動往上', '像上捲動', '向上轉動', '向上滾動'], en: ['scroll up', 'wheel up'],
+    desc: '畫面像滑鼠滾輪往上 3 格（拉近）', descEn: 'Mouse wheel up 3 steps on the scene (zoom in)' },
+  { id: 'wheel-down', zh: ['滾輪下', '滾輪往下', '滾輪向下', '滾論下', '滾倫下', '滾動下', '滾動往下', '往下滾', '向下滾', '滾下',
+    '向下捲動', '往下捲動', '向下捲', '往下捲', '捲動向下', '捲動往下', '像下捲動', '向下轉動', '向下滾動'], en: ['scroll down', 'wheel down'],
+    desc: '畫面像滑鼠滾輪往下 3 格（拉遠）', descEn: 'Mouse wheel down 3 steps on the scene (zoom out)' },
+  { id: 'home', zh: ['回家 My Home', 'gobackmyhome', 'gobackhome', 'gobacktomyhome', 'myhome', 'mayhome', 'gohome', 'home', '回家', '回到家', '我的家', '回我家', '回家吧'],
+    en: ['My Home', 'go back home', 'go back to my home', 'go home', 'my home', 'home'],
+    desc: '停止自轉、飛回 My Home 上空', descEn: 'Stop rotation and fly back to My Home' },
+  { id: 'voice', zh: ['音控', '聲控', '語音'], en: ['voice control', 'voice'],
+    desc: '音控（說「音控關」停止）', descEn: 'Voice control ("voice off" stops it)' },
+  { id: 'read-hint', zh: ['念跑馬燈', '唸跑馬燈', '讀跑馬燈', '念出跑馬燈', '唸出跑馬燈', '朗讀跑馬燈', '念說明', '唸說明'], en: ['read the hint', 'read hint', 'read help', 'read aloud'],
+    desc: '用女聲念出跑馬燈', descEn: 'Read the hint bar aloud' },
+  { id: 'hint-toggle', zh: ['跑馬燈', '跑馬'], en: ['hint bar', 'hints', 'hint', 'ticker'],
+    desc: '最下面的說明跑馬燈', descEn: 'Scrolling hint bar at the bottom' },
+  { id: 'hush', zh: ['安靜', '閉嘴', '別念了', '不要念了', '停止朗讀'], en: ['be quiet', 'quiet', 'silence', 'stop reading', 'shut up'],
+    desc: '停止朗讀', descEn: 'Stop reading aloud' },
+  { id: 'text', zh: ['所有文字', '全部文字', '文字', '字幕'], en: ['all text', 'text', 'labels'],
+    desc: '畫面上的文字（關 = 只留 ⚙）', descEn: 'On-screen text (off = only ⚙ stays)' },
+  { id: 'lang', zh: ['語言', '英文', '中文', '切換語言'], en: ['language', 'english', 'chinese', 'switch language'],
+    desc: '切換顯示語言（繁中／英文）', descEn: 'Switch display language (Chinese / English)' },
+  { id: 'synonyms', zh: ['同義字', '同義詞', '音控設定', '指令設定'], en: ['synonyms', 'voice settings', 'command settings'],
+    desc: '打開同義字設定頁', descEn: 'Open the synonyms settings page' },
+  // 仰望時轉向方位（dir:方位角）。雙字的「東北」比單字的「東」長，會先比到
+  { id: 'dir:45', zh: ['東北'], en: ['northeast', 'north east'], desc: '仰望時面向東北', descEn: 'Face northeast (sky view)' },
+  { id: 'dir:135', zh: ['東南'], en: ['southeast', 'south east'], desc: '仰望時面向東南', descEn: 'Face southeast (sky view)' },
+  { id: 'dir:225', zh: ['西南'], en: ['southwest', 'south west'], desc: '仰望時面向西南', descEn: 'Face southwest (sky view)' },
+  { id: 'dir:315', zh: ['西北'], en: ['northwest', 'north west'], desc: '仰望時面向西北', descEn: 'Face northwest (sky view)' },
+  { id: 'dir:0', zh: ['北', '北方', '北邊', '北面', '正北'], en: ['north'], desc: '仰望時面向北', descEn: 'Face north (sky view)' },
+  { id: 'dir:90', zh: ['東', '東方', '東邊', '東面', '正東', '冬'], en: ['east'], desc: '仰望時面向東', descEn: 'Face east (sky view)' },
+  { id: 'dir:180', zh: ['南', '南方', '南邊', '南面', '正南'], en: ['south'], desc: '仰望時面向南', descEn: 'Face south (sky view)' },
+  { id: 'dir:270', zh: ['西', '西方', '西邊', '西面', '正西'], en: ['west'], desc: '仰望時面向西', descEn: 'Face west (sky view)' },
+  { id: 'fullscreen', zh: ['全螢幕', 'f11', 'f十一', 'ef11', '按f11', '全屏', '滿版', '大螢幕', '全畫面'], en: ['full screen', 'fullscreen', 'f11'],
+    desc: '全螢幕（同 F11）', descEn: 'Full screen (same as F11)' },
+];
+
+// 不在同義字表裡、寫在程式裡的指令（設定頁只列出來說明，不能改）
+export const FIXED_COMMANDS = [
+  { zh: '加速100、加速一千倍、加速模擬1.5萬', en: 'speed 100, speed up to 1000, faster 5000', desc: '直接設成那個倍速', descEn: 'Set the simulation speed directly' },
+  { zh: '加速最高、加速到最大', en: 'speed max, maximum speed, full speed', desc: '倍速拉到最高', descEn: 'Fastest simulation speed' },
+  { zh: '關機 → 確定關機（取消關機）', en: 'shutdown → confirm shutdown (cancel shutdown)', desc: '關閉電腦（兩段確認，60 秒內可取消）', descEn: 'Shut down the computer (two-step confirm, cancellable for 60 s)' },
+  { zh: '關閉程式 → 確定關閉', en: 'quit app → confirm quit', desc: '關掉網頁、停止伺服器', descEn: 'Close the page and stop the server' },
+];
+
+// 所有可以選的動作（新增同義字時用）：預設表裡的 id
+export const ACTION_IDS = DEFAULT_COMMANDS.map((c) => c.id);
+
+// 伺服器存的自訂表 + 存檔之後新版才加的動作（不在 knownIds 裡的預設列補在後面）
+export function mergeSaved(d) {
+  if (!Array.isArray(d?.commands) || !d.commands.length) return null;
+  const known = new Set([...(d.knownIds ?? []), ...d.commands.map((c) => c.id)]);
+  return [...d.commands, ...DEFAULT_COMMANDS.filter((c) => !known.has(c.id))];
+}

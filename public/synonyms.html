@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>音控同義字 Voice synonyms</title>
+  <style>
+    :root { --bg: #05070d; --panel: #0c111c; --line: rgba(160, 185, 220, .18); --text: #e8eef7; --muted: #93a3b8; --accent: #ffd166; --ok: #6ee7a8; --err: #ff8f8f; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; color-scheme: dark; }
+    header { position: sticky; top: 0; z-index: 2; background: rgba(5, 7, 13, .95); border-bottom: 1px solid var(--line); padding: 14px 24px 12px; }
+    h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+    .sub { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+    .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input, select, textarea, button { font: inherit; color: inherit; }
+    input[type=search], select, textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+    input[type=search] { width: 260px; }
+    button { background: rgba(255, 255, 255, .06); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+    button:hover { background: rgba(255, 255, 255, .13); }
+    button.primary { background: rgba(255, 209, 102, .18); border-color: rgba(255, 209, 102, .5); }
+    button.primary:disabled { opacity: .45; cursor: default; }
+    button.del { padding: 3px 9px; color: var(--err); }
+    .seg button.active { background: rgba(255, 209, 102, .2); border-color: rgba(255, 209, 102, .5); }
+    #status { color: var(--muted); font-size: 13px; margin-left: auto; }
+    #status.ok { color: var(--ok); } #status.err { color: var(--err); } #status.dirty { color: var(--accent); }
+    main { padding: 12px 24px 40px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; vertical-align: top; padding: 8px 8px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 500; font-size: 13px; position: sticky; top: var(--head-h, 120px); background: var(--bg); z-index: 1; }
+    td.act { width: 22%; }
+    td.act code { color: var(--accent); font-size: 12px; }
+    td.act input { width: 100%; margin-top: 4px; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; color: var(--muted); font-size: 13px; }
+    td.act input:hover, td.act input:focus { border-color: var(--line); color: var(--text); }
+    textarea { width: 100%; min-height: 54px; resize: vertical; line-height: 1.45; }
+    textarea.dup { border-color: var(--err); }
+    .warn { color: var(--err); font-size: 12px; margin-top: 2px; }
+    td.n { width: 1%; white-space: nowrap; }
+    tr.hidden { display: none; }
+    tr.new td { background: rgba(255, 209, 102, .05); }
+    h2 { font-size: 16px; font-weight: 600; margin: 28px 0 6px; }
+    .fixed td { color: var(--muted); }
+    .count { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header id="head">
+    <h1 id="title"></h1>
+    <p class="sub" id="sub"></p>
+    <div class="tools">
+      <input type="search" id="q" autocomplete="off">
+      <select id="new-id"></select>
+      <button type="button" id="add"></button>
+      <button type="button" id="save" class="primary" disabled></button>
+      <button type="button" id="reset"></button>
+      <span class="seg"><button type="button" id="lang-zh">繁中</button><button type="button" id="lang-en">English</button></span>
+      <span id="status" role="status"></span>
+    </div>
+  </header>
+  <main>
+    <p class="count" id="count"></p>
+    <table>
+      <thead><tr><th id="th-act"></th><th id="th-zh"></th><th id="th-en"></th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <h2 id="fixed-title"></h2>
+    <table class="fixed"><tbody id="fixed"></tbody></table>
+  </main>
+  <script type="module">
+    import { DEFAULT_COMMANDS, FIXED_COMMANDS, ACTION_IDS, mergeSaved } from './voice-commands.js';
+    import { L, isEn, lang, setLang } from './i18n.js';
+    const $ = (id) => document.getElementById(id);
+    const T = {
+      title: L('音控同義字', 'Voice command synonyms'),
+      sub: L('每個動作可以有很多種說法，用逗號隔開（，、, 都可以）。中文和英文的說法都一直有效；第一個是提示顯示的正式名稱。說法後面加「開／關」（on／off）就是開或關。存檔後開著的網頁會自動套用。',
+        'Each action can have many phrases, separated by commas. Chinese and English phrases always both work; the first one is the name shown in hints. Add "on/off" after a phrase to switch it on or off. Saved changes apply to open pages right away.'),
+      q: L('搜尋說法、動作、說明…', 'Search phrases, actions, descriptions…'),
+      add: L('＋ 新增', '+ Add'), save: L('存檔', 'Save'), reset: L('還原預設', 'Restore defaults'),
+      act: L('動作／說明', 'Action / description'), zh: L('中文說法', 'Chinese phrases'), en: L('英文說法', 'English phrases'),
+      del: L('刪除', 'Delete'), fixed: L('固定的指令（寫在程式裡，不能改）', 'Built-in commands (fixed, not editable)'),
+      dirty: L('有修改還沒存檔', 'Unsaved changes'), saved: L('已存檔', 'Saved'), loadedDefault: L('目前是預設值', 'Using defaults'),
+      loadedUser: (t) => L(`使用自訂同義字（${t} 存檔）`, `Using custom synonyms (saved ${t})`),
+      saveFail: L('存檔失敗', 'Save failed'), resetAsk: L('把所有同義字還原成預設值？（自訂的會刪掉）', 'Restore all synonyms to the defaults? (your custom ones are deleted)'),
+      resetDone: L('已還原預設', 'Defaults restored'), leave: L('有修改還沒存檔', 'You have unsaved changes'),
+      dup: (w, other) => L(`「${w}」也是「${other}」的說法，長的先比、一樣長時排前面的先比到`, `"${w}" is also a phrase of "${other}"; longer phrases match first, then earlier rows`),
+      count: (n, m) => L(`${n} 個動作、${m} 個說法`, `${n} actions, ${m} phrases`),
+      shown: (k) => L(`（顯示 ${k} 個）`, ` (${k} shown)`),
+      descPh: L('說明', 'Description'),
+    };
+    document.title = `${T.title}${L(' Voice synonyms', '')}`;
+    $('title').textContent = T.title; $('sub').textContent = T.sub; $('q').placeholder = T.q;
+    $('add').textContent = T.add; $('save').textContent = T.save; $('reset').textContent = T.reset;
+    $('th-act').textContent = T.act; $('th-zh').textContent = T.zh; $('th-en').textContent = T.en; $('fixed-title').textContent = T.fixed;
+    for (const l of ['zh', 'en']) { $(`lang-${l}`).classList.toggle('active', lang === l); $(`lang-${l}`).onclick = () => { if (lang !== l && confirmLeave()) { dirty = false; setLang(l); } }; }
+    document.documentElement.lang = isEn ? 'en' : 'zh-Hant';
+
+    const defaults = new Map(DEFAULT_COMMANDS.map((c) => [c.id, c]));
+    const split = (t) => t.split(/[,，、;；\n]+/).map((w) => w.trim()).filter(Boolean);
+    const join = (a) => (a ?? []).join(', ');
+    const squash = (t) => t.toLowerCase().replace(/[\s'’-]/g, '');
+    let rows = [];   // { id, zh: [], en: [], desc, descEn, isNew }
+    let dirty = false;
+
+    function setStatus(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
+    function markDirty() { dirty = true; $('save').disabled = false; setStatus(T.dirty, 'dirty'); checkDups(); renderCount(); }
+    function confirmLeave() { return !dirty || confirm(`${T.leave}. ${L('確定離開？', 'Leave anyway?')}`); }
+    addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+    function actionLabel(id) { const d = defaults.get(id); return d ? L(d.desc, d.descEn) : id; }
+    function nameOf(r) { return (isEn ? r.en[0] : r.zh[0]) || r.zh[0] || r.en[0] || r.id; }
+
+    function rowEl(r) {
+      const tr = document.createElement('tr');
+      if (r.isNew) tr.className = 'new';
+      const act = document.createElement('td'); act.className = 'act';
+      const code = document.createElement('code'); code.textContent = r.id;
+      const desc = document.createElement('input');
+      desc.value = L(r.desc, r.descEn) || actionLabel(r.id); desc.placeholder = T.descPh; desc.title = T.descPh;
+      desc.addEventListener('input', () => { if (isEn) r.descEn = desc.value; else r.desc = desc.value; markDirty(); });
+      act.append(code, desc);
+      const cell = (key) => {
+        const td = document.createElement('td');
+        const ta = document.createElement('textarea');
+        ta.value = join(r[key]); ta.dataset.key = key;
+        ta.setAttribute('aria-label', `${r.id} ${key === 'zh' ? T.zh : T.en}`);
+        ta.addEventListener('input', () => { r[key] = split(ta.value); markDirty(); });
+        ta.addEventListener('blur', () => { ta.value = join(r[key]); });
+        const warn = document.createElement('div'); warn.className = 'warn';
+        td.append(ta, warn);
+        return td;
+      };
+      const tdDel = document.createElement('td'); tdDel.className = 'n';
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = T.del;
+      del.addEventListener('click', () => {
+        if (!confirm(L(`刪除「${nameOf(r)}」這一列？`, `Delete the row "${nameOf(r)}"?`))) return;
+        rows = rows.filter((x) => x !== r); tr.remove(); markDirty();
+      });
+      tdDel.append(del);
+      tr.append(act, cell('zh'), cell('en'), tdDel);
+      r.el = tr;
+      return tr;
+    }
+
+    function render() {
+      const body = $('rows'); body.replaceChildren(...rows.map(rowEl));
+      filter(); checkDups(); renderCount();
+    }
+    function renderCount() {
+      const words = rows.reduce((n, r) => n + r.zh.length + r.en.length, 0);
+      const shown = rows.filter((r) => !r.el?.classList.contains('hidden')).length;
+      $('count').textContent = T.count(rows.length, words) + (shown < rows.length ? T.shown(shown) : '');
+    }
+    // 搜尋：動作 id、說明、說法（不分大小寫、忽略空白）
+    function filter() {
+      const q = squash($('q').value);
+      for (const r of rows) {
+        const hay = squash([r.id, r.desc, r.descEn, actionLabel(r.id), ...r.zh, ...r.en].join('|'));
+        r.el?.classList.toggle('hidden', Boolean(q) && !hay.includes(q));
+      }
+      renderCount();
+    }
+    // 同一個說法出現在不同動作：標紅提醒（不擋存檔）
+    function checkDups() {
+      const owner = new Map();
+      for (const r of rows) for (const w of [...r.zh, ...r.en]) { const k = squash(w); if (!owner.has(k)) owner.set(k, r); }
+      for (const r of rows) {
+        for (const key of ['zh', 'en']) {
+          const ta = r.el?.querySelector(`textarea[data-key=${key}]`);
+          if (!ta) continue;
+          const d = r[key].find((w) => owner.get(squash(w)) !== r);
+          ta.classList.toggle('dup', Boolean(d));
+          ta.nextElementSibling.textContent = d ? T.dup(d, nameOf(owner.get(squash(d)))) : '';
+        }
+      }
+    }
+
+    function fillNewMenu() {
+      const sel = $('new-id');
+      sel.replaceChildren(...ACTION_IDS.map((id) => {
+        const o = document.createElement('option'); o.value = id;
+        const d = defaults.get(id);
+        o.textContent = `${d ? (isEn ? d.en[0] : d.zh[0]) : id} — ${actionLabel(id)}`;
+        return o;
+      }));
+      sel.setAttribute('aria-label', L('新增哪個動作的說法', 'Action for the new row'));
+    }
+    $('add').addEventListener('click', () => {
+      const id = $('new-id').value;
+      const d = defaults.get(id);
+      const r = { id, zh: [], en: [], desc: d?.desc ?? '', descEn: d?.descEn ?? '', isNew: true };
+      rows.unshift(r);
+      $('q').value = '';
+      $('rows').prepend(rowEl(r));
+      filter(); markDirty();
+      r.el.querySelector(`textarea[data-key=${isEn ? 'en' : 'zh'}]`).focus();
+    });
+    $('q').addEventListener('input', filter);
+
+    const post = () => { try { new BroadcastChannel('kolob-synonyms').postMessage('changed'); } catch { /* 舊瀏覽器 */ } };
+    $('save').addEventListener('click', async () => {
+      const commands = rows.filter((r) => r.zh.length || r.en.length).map(({ id, zh, en, desc, descEn }) => ({ id, zh, en, desc, descEn }));
+      try {
+        const r = await fetch('/api/synonyms', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Kolob': '1' }, body: JSON.stringify({ commands, knownIds: ACTION_IDS }) });
+        if (!r.ok) throw new Error(String(r.status));
+        dirty = false; $('save').disabled = true; post();
+        for (const x of rows) { x.isNew = false; x.el?.classList.remove('new'); }
+        setStatus(T.saved, 'ok');
+      } catch (e) { setStatus(`${T.saveFail} (${e.message})`, 'err'); }
+    });
+    $('reset').addEventListener('click', async () => {
+      if (!confirm(T.resetAsk)) return;
+      try {
+        const r = await fetch('/api/synonyms', { method: 'DELETE', headers: { 'X-Kolob': '1' } });
+        if (!r.ok) throw new Error(String(r.status));
+        load(DEFAULT_COMMANDS); dirty = false; $('save').disabled = true; post();
+        setStatus(T.resetDone, 'ok');
+      } catch (e) { setStatus(`${T.saveFail} (${e.message})`, 'err'); }
+    });
+
+    function load(cmds) {
+      rows = cmds.map((c) => ({ id: c.id, zh: [...(c.zh ?? [])], en: [...(c.en ?? [])], desc: c.desc ?? defaults.get(c.id)?.desc ?? '', descEn: c.descEn ?? defaults.get(c.id)?.descEn ?? '' }));
+      render();
+    }
+
+    $('fixed').replaceChildren(...FIXED_COMMANDS.map((c) => {
+      const tr = document.createElement('tr');
+      for (const t of [L(c.desc, c.descEn), c.zh, c.en]) { const td = document.createElement('td'); td.textContent = t; tr.append(td); }
+      return tr;
+    }));
+    fillNewMenu();
+    const fixHead = () => document.documentElement.style.setProperty('--head-h', `${$('head').offsetHeight}px`);
+    addEventListener('resize', fixHead); fixHead();
+
+    try {
+      const r = await fetch('/api/synonyms', { cache: 'no-store' });
+      const d = r.ok ? await r.json() : null;
+      const merged = mergeSaved(d);
+      if (merged) {
+        load(merged);
+        setStatus(T.loadedUser(d.savedAt ? new Date(d.savedAt).toLocaleString(isEn ? 'en' : 'zh-TW') : ''));
+      } else { load(DEFAULT_COMMANDS); setStatus(T.loadedDefault); }
+    } catch { load(DEFAULT_COMMANDS); setStatus(T.loadedDefault); }
+  </script>
+</body>
+</html>

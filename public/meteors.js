@@ -11,14 +11,14 @@ const R = 0.97; // 星空 Group 裡的半徑（星星在 1，星座線 0.995）
 
 // 主要流星雨：極大日（月、日）、輻射點赤經赤緯（度）、ZHR（每小時天頂流星數）、活動半寬（天）、母體
 export const MAJOR_SHOWERS = [
-  { name: '象限儀座流星雨', month: 1, day: 3, ra: 230, dec: 49, zhr: 110, width: 1, parent: '小行星 2003 EH1' },
-  { name: '天琴座流星雨', month: 4, day: 22, ra: 271, dec: 34, zhr: 18, width: 2, parent: '柴契爾彗星' },
-  { name: '寶瓶座 η 流星雨', month: 5, day: 6, ra: 338, dec: -1, zhr: 50, width: 4, parent: '哈雷彗星' },
-  { name: '英仙座流星雨', month: 8, day: 12, ra: 48, dec: 58, zhr: 100, width: 4, parent: '斯威夫特－塔特爾彗星' },
-  { name: '獵戶座流星雨', month: 10, day: 21, ra: 95, dec: 16, zhr: 20, width: 4, parent: '哈雷彗星' },
-  { name: '獅子座流星雨', month: 11, day: 17, ra: 152, dec: 22, zhr: 15, width: 2, parent: '坦普－塔特爾彗星' },
-  { name: '雙子座流星雨', month: 12, day: 14, ra: 112, dec: 33, zhr: 150, width: 2.5, parent: '小行星法厄同' },
-  { name: '小熊座流星雨', month: 12, day: 22, ra: 217, dec: 76, zhr: 10, width: 1.5, parent: '塔特爾彗星' },
+  { name: '象限儀座流星雨', month: 1, day: 3, ra: 230, dec: 49, zhr: 110, width: 1, parent: '小行星 2003 EH1', nameEn: "Quadrantids", parentEn: "asteroid 2003 EH1" },
+  { name: '天琴座流星雨', month: 4, day: 22, ra: 271, dec: 34, zhr: 18, width: 2, parent: '柴契爾彗星', nameEn: "Lyrids", parentEn: "Comet Thatcher" },
+  { name: '寶瓶座 η 流星雨', month: 5, day: 6, ra: 338, dec: -1, zhr: 50, width: 4, parent: '哈雷彗星', nameEn: "Eta Aquariids", parentEn: "Halley's Comet" },
+  { name: '英仙座流星雨', month: 8, day: 12, ra: 48, dec: 58, zhr: 100, width: 4, parent: '斯威夫特－塔特爾彗星', nameEn: "Perseids", parentEn: "Comet Swift–Tuttle" },
+  { name: '獵戶座流星雨', month: 10, day: 21, ra: 95, dec: 16, zhr: 20, width: 4, parent: '哈雷彗星', nameEn: "Orionids", parentEn: "Halley's Comet" },
+  { name: '獅子座流星雨', month: 11, day: 17, ra: 152, dec: 22, zhr: 15, width: 2, parent: '坦普－塔特爾彗星', nameEn: "Leonids", parentEn: "Comet Tempel–Tuttle" },
+  { name: '雙子座流星雨', month: 12, day: 14, ra: 112, dec: 33, zhr: 150, width: 2.5, parent: '小行星法厄同', nameEn: "Geminids", parentEn: "asteroid Phaethon" },
+  { name: '小熊座流星雨', month: 12, day: 22, ra: 217, dec: 76, zhr: 10, width: 1.5, parent: '塔特爾彗星', nameEn: "Ursids", parentEn: "Comet Tuttle" },
 ];
 
 // 赤經赤緯 → 星空 Group 的座標（+X 春分點、+Y 北極、−Z 赤經 90°）
