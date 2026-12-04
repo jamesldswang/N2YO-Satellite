@@ -770,8 +770,37 @@ function synonymsApi(req, res) {
   });
 }
 
+// 音控診斷紀錄：網頁每 10 秒把新的事件（開始、停止、錯誤、聽到的字、略過的原因）送來，附加到資料資料夾的 voice-log.txt，
+// 「音控有時失效」時可以事後查。只接受本機這個網頁（同 F11）；檔案超過 VOICE_LOG_MAX 就只留後半
+const VOICE_LOG_FILE = path.join(CACHE_DIR, 'voice-log.txt');
+const VOICE_LOG_MAX = 400 * 1024;
+function voiceLogApi(req, res) {
+  if (!sameLocalOrigin(req)) { sendJson(res, 403, { error: 'forbidden' }); return; }
+  let size = 0;
+  const chunks = [];
+  req.on('data', (c) => { size += c.length; if (size <= 64 * 1024) chunks.push(c); });
+  req.on('end', () => {
+    if (size > 64 * 1024) { sendJson(res, 413, { error: '太大' }); return; }
+    let lines;
+    try { lines = JSON.parse(Buffer.concat(chunks).toString('utf8')).lines; } catch { lines = null; }
+    if (!Array.isArray(lines)) { sendJson(res, 400, { error: '格式不對' }); return; }
+    const text = lines.slice(0, 500).map((l) => String(l).replace(/[\r\n]+/g, ' ').slice(0, 400)).join('\n');
+    try {
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      fs.appendFileSync(VOICE_LOG_FILE, `${text}\n`);
+      if (fs.statSync(VOICE_LOG_FILE).size > VOICE_LOG_MAX) {
+        const all = fs.readFileSync(VOICE_LOG_FILE, 'utf8');
+        const keep = all.slice(Math.floor(all.length / 2));
+        fs.writeFileSync(VOICE_LOG_FILE, keep.slice(keep.indexOf('\n') + 1));
+      }
+      sendJson(res, 200, { ok: true });
+    } catch { sendJson(res, 500, { error: '寫入失敗' }); }
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
+  if (pathname === '/api/voice-log' && req.method === 'POST') { voiceLogApi(req, res); return; }
   if (pathname === '/api/f11' && req.method === 'POST') { pressF11(req, res); return; }
   if (pathname === '/api/shutdown' && req.method === 'POST') { powerCmd(req, res, 'shutdown'); return; }
   if (pathname === '/api/shutdown-cancel' && req.method === 'POST') { powerCmd(req, res, 'cancel'); return; }

@@ -7,6 +7,33 @@ import { L, isEn, setLang } from './i18n.js';
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const $ = (id) => document.getElementById(id);
 
+// 診斷紀錄（「音控有時突然失效」用）：開始、停止、錯誤、聽到的字、執行或略過的原因。
+// 每 10 秒送到伺服器 /api/voice-log（存資料資料夾的 voice-log.txt），主控台也可以 kolobVoiceLog() 看最近的
+const TAB = Math.random().toString(36).slice(2, 7); // 分辨同時開著的分頁
+const recentLog = [];
+let logQueue = [];
+function vlog(kind, detail = '') {
+  const d = new Date();
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+  const flags = `${document.hidden ? ' hidden' : ''}${document.hasFocus() ? '' : ' blur'}`;
+  const line = `${stamp} [${location.port || '-'}/${TAB}${flags}] ${kind}${detail ? ` ${detail}` : ''}`;
+  recentLog.push(line);
+  if (recentLog.length > 200) recentLog.shift();
+  logQueue.push(line);
+  if (logQueue.length > 400) logQueue = logQueue.slice(-400);
+}
+function flushLog(keepalive = false) {
+  if (!logQueue.length) return;
+  const lines = logQueue;
+  logQueue = [];
+  fetch('/api/voice-log', { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json', 'X-Kolob': '1' }, body: JSON.stringify({ lines }) })
+    .catch(() => { /* 伺服器是舊版或關了：紀錄只留在主控台 */ });
+}
+setInterval(flushLog, 10000);
+addEventListener('pagehide', () => flushLog(true));
+window.kolobVoiceLog = () => recentLog.join('\n');
+
 // 指令和同義字：預設在 voice-commands.js，使用者在同義字設定頁（synonyms.html）改過的存在伺服器（/api/synonyms）。
 // 中文、英文的說法都一直有效（中文辨識也常常聽成英文字）；顯示的正式名稱依目前的語言
 let ALIASES = [];   // [說法（已正規化）, 目標, 正式名稱]，長的先比
@@ -226,6 +253,8 @@ function apply(c) {
 const FEMALE = [/曉臻|HsiaoChen/i, /曉雨|HsiaoYu/i, /Yating/i, /Hanhan/i, /Google 國語/, /晓晓|Xiaoxiao/i, /晓伊|Xiaoyi/i, /Huihui/i, /Yaoyao/i, /Google 普通话/, /Tingting/i, /Meijia/i];
 const MALE = /Zhiwei|YunJhe|Yunxi|Yunyang|Kangkang|Yunjian|雲哲|云希|云健|云扬|云夏|雲龍/i;
 let speakingUntil = 0;
+let utterLeft = 0;      // 自己排隊、還沒念完的段數（不看別人的 speechSynthesis）
+let speakDeadline = 0;  // 最晚應該念完的時間：過了還說在念就是卡住了
 const FEMALE_EN = [/Aria/i, /Jenny/i, /Ava/i, /Emma/i, /Michelle/i, /Zira/i, /Google US English/i, /Samantha/i];
 function pickVoice() {
   const voices = speechSynthesis.getVoices();
@@ -258,14 +287,29 @@ function readHint() {
     u.rate = 0.92; // 慢一點、音調稍高一點比較溫柔
     u.pitch = 1.1;
     u.volume = 1;
-    u.onend = u.onerror = () => { speakingUntil = performance.now() + 1000; };
+    u.onend = u.onerror = () => { utterLeft = Math.max(0, utterLeft - 1); speakingUntil = performance.now() + 1000; };
     speechSynthesis.speak(u);
+    utterLeft++;
   }
   speakingUntil = performance.now() + 1500; // speechSynthesis.speaking 還沒變 true 之前
+  speakDeadline = performance.now() + text.length * 400 + 10000; // 約每秒 2.5 字，再多給 10 秒
+  vlog('read-hint', `${utterLeft} 段 ${text.length} 字`);
   setTimeout(() => toast(`🔈 ${v ? v.name.replace(/^Microsoft\s*/, '').replace(/\s*(Online|-).*$/, '') : L('預設聲音', 'default voice')}${L(' 念跑馬燈中…（說「安靜」停止）', ' reading the hint… (say "quiet" to stop)')}`, 'ok', 4000), 0);
 }
-function hush() { window.speechSynthesis?.cancel(); speakingUntil = performance.now() + 500; }
-const speaking = () => Boolean(window.speechSynthesis?.speaking) || performance.now() < speakingUntil;
+function hush() { window.speechSynthesis?.cancel(); utterLeft = 0; speakingUntil = performance.now() + 500; }
+// 朗讀中：自己還有沒念完的段落、而且瀏覽器也說在念。Edge 的線上語音偶爾念完了 speaking 還一直是 true，
+// 以前會讓音控整個沒反應（只接受「安靜」），現在超過預計時間就當成卡住、取消掉
+function speaking() {
+  const now = performance.now();
+  if (now < speakingUntil) return true;
+  if (utterLeft > 0 && window.speechSynthesis?.speaking) {
+    if (now < speakDeadline) return true;
+    vlog('speak-stuck', `還剩 ${utterLeft} 段，取消朗讀`);
+    window.speechSynthesis.cancel();
+    utterLeft = 0;
+  }
+  return false;
+}
 // 有些瀏覽器的聲音清單是非同步載入的
 window.speechSynthesis?.addEventListener?.('voiceschanged', () => {});
 
@@ -431,14 +475,20 @@ function handle(alternatives) {
   for (const alt of alternatives) {
     let cmds = parse(alt);
     // 朗讀中麥克風聽到的多半是自己念的字，只接受停止
-    if (speaking()) cmds = cmds.filter((c) => c.id === 'hush' || (c.id === 'read-hint' && c.act === 'off'));
+    if (speaking()) {
+      const n = cmds.length;
+      cmds = cmds.filter((c) => c.id === 'hush' || (c.id === 'read-hint' && c.act === 'off'));
+      if (n > cmds.length) vlog('ignored-speaking', alt);
+    }
     if (!cmds.length) continue;
     const done = cmds.filter(apply);
+    vlog('run', `${alt} → ${cmds.map((c) => `${c.id}:${c.act}${done.includes(c) ? '' : '(按鈕不能用)'}`).join(' ')}`);
     const verb = isEn ? { on: ' on', off: ' off', toggle: ' toggled' } : { on: '開', off: '關', toggle: '切換' };
     toast(`🎤 ${alt}　→　${done.map((c) => `${c.name}${ONCE.has(c.id) && c.act === 'toggle' ? '' : verb[c.state ?? c.act]}`).join(L('、', ', ')) || L('按鈕不能用', 'button unavailable')}`, done.length ? 'ok' : 'err');
     return;
   }
   if (speaking()) return;
+  vlog('not-understood', alternatives.join(' | '));
   toast(`🎤 ${alternatives[0]}　${L('（聽不懂，例如說「星鏈開」「月球開」「齒輪關」）', '(not understood; try "Starlink on", "moon", "settings off")')}`, 'err');
 }
 
@@ -481,17 +531,28 @@ function runFrom(key, alternatives) {
     const cmds = parse(alt);
     if (cmds.length > n) { executed.set(key, cmds.length); handle([cmdsText(cmds.slice(n))]); return; }
   }
+  vlog('skip-done', `${alternatives[0]}（這段話已執行過 ${n} 個指令）`);
 }
 
+// 自己呼叫 abort()／stop() 時設 true：之後的 aborted 錯誤是自己造成的。不是自己造成的 aborted
+// 多半是另一個分頁（或另一個網址，例如 8000 和 8001 同時開著）開始聽，把這邊踢掉了
+let selfStop = false;
+function stopRec(how = 'abort') {
+  if (!rec) return;
+  selfStop = true;
+  try { rec[how](); } catch { /* 已經停了 */ }
+}
+let quickRestart = false; // 執行完指令自己結束這一段，馬上重新開始
+
 function makeRec() {
-  if (rec) { rec.onend = rec.onerror = rec.onresult = rec.onstart = null; try { rec.abort(); } catch { /* 已經停了 */ } }
+  if (rec) { rec.onend = rec.onerror = rec.onresult = rec.onstart = null; stopRec(); }
   setListening(false);
   rec = new SR();
   rec.lang = L('zh-TW', 'en-US'); // 英文介面聽英文（中文的說法也還是比得到，例如辨識成拼音以外的英文字）
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 3;
-  rec.onstart = () => { session++; setListening(true); everStarted = true; lastEvent = performance.now(); };
+  rec.onstart = () => { session++; selfStop = false; setListening(true); everStarted = true; lastEvent = performance.now(); vlog('start', `session ${session} ${rec.lang}`); };
   rec.onaudiostart = rec.onsoundstart = rec.onspeechstart = () => { lastEvent = performance.now(); };
   rec.onresult = (e) => {
     lastEvent = performance.now();
@@ -501,7 +562,9 @@ function makeRec() {
       const key = `${session}:${i}`;
       if (r.isFinal) {
         clearTimeout(interimTimer);
-        runFrom(key, [...r].map((a) => a.transcript.trim()).filter(Boolean));
+        const alts = [...r].map((a) => a.transcript.trim()).filter(Boolean);
+        vlog('final', alts.join(' | '));
+        runFrom(key, alts);
         continue;
       }
       // 暫定結果：有背景音樂、雷聲時，瀏覽器常常一直等不到「說完了」，最後結果遲遲不來。
@@ -512,12 +575,19 @@ function makeRec() {
       const sp = lastSpeed(clear);
       if (clear.length > (executed.get(key) ?? 0) || (sp && sp.value !== speedDone.get(key))) {
         clearTimeout(interimTimer);
-        interimTimer = setTimeout(() => runFrom(key, [t]), 700);
-      }
+        interimTimer = setTimeout(() => {
+          vlog('interim', t);
+          runFrom(key, [t]);
+          // 執行完就結束這一段、重新開始：不然之後說的話會接在同一段裡，前面的字又一直被改寫，
+          // 「已經執行過幾個指令」對不上，新的指令會被當成執行過而跳過（以前「有時失效」的原因之一）
+          endSegment('after-interim');
+        }, 700);
+      } else if (t.length > 60) endSegment('long-interim'); // 背景音樂被一直聽成字，越接越長
     }
   };
   rec.onerror = (e) => {
     lastEvent = performance.now();
+    if (e.error !== 'no-speech' && !(e.error === 'aborted' && selfStop)) vlog('error', e.error);
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       if (!everStarted) {
         setVoice(false);
@@ -529,21 +599,67 @@ function makeRec() {
     } else if (e.error === 'audio-capture') {
       retryMs = 5000;
       toast(L('🎤 抓不到麥克風（被其他程式占用或拔掉了？），5 秒後重試', '🎤 No microphone (in use by another app or unplugged?); retrying in 5 s'), 'err');
+    } else if (e.error === 'aborted' && !selfStop && !document.hasFocus()) {
+      // 被別的分頁搶走了，而且這邊不是正在用的視窗：讓給它，回到這個視窗時再接回來（不然兩邊一直互搶，都斷斷續續）
+      yieldVoice('aborted-by-other');
     }
-    // no-speech（一陣子沒人說話）、aborted（自己重新開始）不用處理，onend 會接著重新開始
+    // no-speech（一陣子沒人說話）、自己的 aborted 不用處理，onend 會接著重新開始
   };
   // 瀏覽器安靜一陣子、或連線一段時間就會自己停，開著的話重新開始聽
-  rec.onend = () => { setListening(false); scheduleRestart(); };
+  rec.onend = () => {
+    setListening(false);
+    selfStop = false;
+    vlog('end');
+    if (quickRestart) { quickRestart = false; scheduleRestart(30); } else scheduleRestart();
+  };
 }
+function endSegment(why) {
+  if (!listening) return;
+  vlog('segment-end', why);
+  quickRestart = true;
+  stopRec('stop'); // stop 會先送出最後結果（已執行的不會重複）再 onend
+}
+
+// 同時開好幾個分頁（或 8000、8001 兩個網址）時，瀏覽器一次只讓一個分頁聽：只讓正在用的視窗聽，其他的讓出來。
+// 同網址的分頁用 BroadcastChannel 互相通知；不同網址收不到，就靠上面「被踢掉時不是焦點視窗就讓出」
+let yielded = false;
+const voiceChan = (() => { try { return new BroadcastChannel('kolob-voice'); } catch { return null; } })();
+function claimVoice() { yielded = false; voiceChan?.postMessage({ type: 'claim', tab: TAB }); }
+function yieldVoice(why) {
+  if (yielded) return;
+  yielded = true;
+  vlog('yield', why);
+  clearTimeout(restartTimer);
+  stopRec();
+  setListening(false);
+  toast(L('🎤 音控交給另一個分頁了（回到這個視窗會自動接回來）', '🎤 Voice moved to another tab (it comes back when you return to this window)'), 'err', 5000);
+}
+function resumeVoice(why) {
+  if (!on || !yielded) return;
+  vlog('resume', why);
+  claimVoice();
+  scheduleRestart(0);
+}
+if (voiceChan) {
+  voiceChan.onmessage = (e) => {
+    const m = e.data;
+    if (!on || m?.tab === TAB) return;
+    if (m.type === 'claim') yieldVoice(`claim ${m.tab}`);
+    else if (m.type === 'release') resumeVoice(`release ${m.tab}`);
+  };
+  addEventListener('pagehide', () => { if (on && !yielded) voiceChan.postMessage({ type: 'release', tab: TAB }); });
+}
+addEventListener('focus', () => { if (on && yielded) resumeVoice('focus'); else if (on) claimVoice(); });
 
 function scheduleRestart(ms = retryMs) {
   clearTimeout(restartTimer);
-  if (!on) return;
+  if (!on || yielded) return;
   restartTimer = setTimeout(() => {
-    if (!on || listening || document.hidden) return; // 分頁在背景時等回到前景（visibilitychange）
+    if (!on || yielded || listening || document.hidden) return; // 分頁在背景時等回到前景（visibilitychange）
     lastTry = performance.now();
-    try { rec.start(); } catch {
+    try { rec.start(); } catch (err) {
       // 舊的辨識物件卡住了（InvalidStateError 之類）：整個換新的
+      vlog('start-failed', err?.name ?? '');
       makeRec();
       try { rec.start(); } catch { /* 看門狗會再試 */ }
     }
@@ -552,12 +668,15 @@ function scheduleRestart(ms = retryMs) {
 
 // 看門狗：開著卻沒在聽（重新開始失敗、onend 沒觸發）就重來；在聽但 40 秒沒有任何聲音事件就重開一輪
 setInterval(() => {
-  if (!on || !rec || document.hidden) return;
+  if (!on || !rec || yielded || document.hidden) return;
   const now = performance.now();
-  if (!listening && now - lastTry > 4000) scheduleRestart(0);
-  else if (listening && now - lastEvent > 40000) { lastEvent = now; try { rec.abort(); } catch { /* onend 會重新開始 */ } }
+  if (!listening && now - lastTry > 4000) { vlog('watchdog', 'not listening'); scheduleRestart(0); }
+  else if (listening && now - lastEvent > 40000) { lastEvent = now; vlog('watchdog', 'silent 40 s'); stopRec(); }
 }, 2000);
-document.addEventListener('visibilitychange', () => { if (on && !document.hidden && !listening) scheduleRestart(0); });
+document.addEventListener('visibilitychange', () => {
+  vlog(document.hidden ? 'hidden' : 'visible');
+  if (on && !document.hidden && !listening) { if (yielded && document.hasFocus()) resumeVoice('visible'); else scheduleRestart(0); }
+});
 
 export function setVoice(next) {
   if (next && !SR) { toast(L('🎤 這個瀏覽器不支援語音辨識，請用 Chrome 或 Edge', '🎤 This browser has no speech recognition; use Chrome or Edge'), 'err'); next = false; }
@@ -566,15 +685,19 @@ export function setVoice(next) {
   $('voice-toggle')?.setAttribute('aria-pressed', String(on));
   document.body.classList.toggle('voice-on', on);
   clearTimeout(restartTimer);
+  vlog(on ? 'voice-on' : 'voice-off', navigator.userAgent.match(/Edg\/[\d.]+|Chrome\/[\d.]+/)?.[0] ?? '');
   if (on) {
     retryMs = 300;
     if (!rec) makeRec();
+    claimVoice();
     scheduleRestart(0);
     toast(L('🎤 音控開了：說「齒輪開」「月球開」「星鏈關」…', '🎤 Voice on: say "settings on", "moon", "Starlink off"…'), 'ok');
   } else if (rec) {
     rec.onend = null;
-    try { rec.abort(); } catch { /* 已經停了 */ }
+    stopRec();
     rec = null;
+    if (!yielded) voiceChan?.postMessage({ type: 'release', tab: TAB });
+    yielded = false;
     setListening(false);
   }
 }
