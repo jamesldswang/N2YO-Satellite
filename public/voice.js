@@ -75,17 +75,48 @@ const TARGETS = [
 const ALIASES = TARGETS.flatMap(([id, ...names]) => names.map((n) => [n, id, names[0]])).sort((a, b) => b[0].length - a[0].length);
 const SCENES = ['earth-view', 'lunar-toggle', 'solar-toggle'];
 // 動作，不是開關（只說名稱就執行，提示不加「切換」）
-const ONCE = new Set(['shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'panel-up', 'panel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush',
+const ONCE = new Set(['speed', 'shutdown-ask', 'shutdown-confirm', 'quit-ask', 'quit-confirm', 'power-cancel', 'home', 'zoom-in', 'zoom-out', 'wheel-up', 'wheel-down', 'panel-up', 'panel-down', 'faster', 'slower', 'reset', 'read-hint', 'hush',
   'dir:0', 'dir:45', 'dir:90', 'dir:135', 'dir:180', 'dir:225', 'dir:270', 'dir:315']);
 
 // 辨識結果偶爾是簡體字
-const SIMP = { 滚: '滾', 卷: '捲', 栏: '欄', 选: '選', 变: '變', 减: '減', 开: '開', 关: '關', 链: '鏈', 齿: '齒', 轮: '輪', 云: '雲', 图: '圖', 转: '轉', 闪: '閃', 电: '電', 极: '極', 银: '銀',
+const SIMP = { 万: '萬', 两: '兩', 点: '點', 滚: '滾', 卷: '捲', 栏: '欄', 选: '選', 变: '變', 减: '減', 开: '開', 关: '關', 链: '鏈', 齿: '齒', 轮: '輪', 云: '雲', 图: '圖', 转: '轉', 闪: '閃', 电: '電', 极: '極', 银: '銀',
   设: '設', 单: '單', 乐: '樂', 纬: '緯', 线: '線', 标: '標', 卫: '衛', 阳: '陽', 视: '視', 拟: '擬', 轨: '軌', 边: '邊', 层: '層',
   风: '風', 温: '溫', 气: '氣', 显: '顯', 启: '啟', 闭: '閉', 进: '進', 乌: '烏', 场: '場', 经: '經', 观: '觀', 动: '動', 掉: '掉',
   范: '範', 盘: '盤', 罗: '羅', 览: '覽', 号: '號', 声: '聲', 控: '控', 语: '語', 统: '統', 华: '華', 慧: '慧', 会: '會', 东: '東', 雾: '霧' };
-const normalize = (t) => [...t.toLowerCase()].map((c) => SIMP[c] ?? c).join('').replace(/[\s，。、！？,.!?「」]/g, '');
+const normalize = (t) => [...t.toLowerCase()].map((c) => SIMP[c] ?? c).join('').replace(/[\s，。、！？,!?「」]|\.(?!\d)/g, ''); // 數字中間的小數點留著（1.5 萬）
+
+// 「加速100」「加速模擬一千倍」「加快到 1.5 萬」：帶數字 = 直接設成那個倍速。
+// 「加速一點／一下／一些」是「快一點」，不是 1 倍
+const SPEED_RE = /(?:加速模擬|加速|加快|倍速)(?:到|至|成|為)?([\d.]+[十百千萬]*|[零〇一二兩三四五六七八九十百千萬](?:[零〇一二兩三四五六七八九十百千萬]|點(?=[零〇一二三四五六七八九]))*)(?!\d|[點下些])/;
+// 「加速最高」「加速到最大」「加速模擬最快」：滑桿拉到最右邊（上限依畫面）
+const SPEED_MAX_RE = /(?:加速模擬|加速|加快|倍速)(?:到|至|成|為)?最(?:高|大|快)(?:值|倍速|倍|速)?/;
+const DIGITS = { 零: 0, 〇: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const UNITS = { 十: 10, 百: 100, 千: 1000 };
+function parseNumber(t) {
+  const m = t.match(/^([\d.]+)([十百千萬]*)$/);
+  if (m) return [...m[2]].reduce((v, u) => v * (UNITS[u] ?? 10000), Number(m[1]));
+  if (t.includes('萬')) { // 三萬五 = 35000、一點五萬 = 15000
+    const i = t.indexOf('萬'), hi = parseNumber(t.slice(0, i) || '一'), rest = t.slice(i + 1);
+    return hi * 10000 + (!rest ? 0 : rest.length === 1 && rest in DIGITS ? DIGITS[rest] * 1000 : parseNumber(rest));
+  }
+  if (t.includes('點')) return Number(t.split('點').map((s) => (s && [...s].every((c) => c in DIGITS) ? [...s].map((c) => DIGITS[c]).join('') : parseNumber(s))).join('.'));
+  if ([...t].every((c) => c in DIGITS)) return Number([...t].map((c) => DIGITS[c]).join('')); // 一〇〇
+  let v = 0, d = null, unit = 1;
+  for (const c of t) {
+    if (c in UNITS) { v += (d ?? 1) * UNITS[c]; unit = UNITS[c]; d = null; }
+    else { d = DIGITS[c]; if (d === 0) { unit = 10; d = null; } }
+  }
+  return v + (d ?? 0) * (unit > 10 ? unit / 10 : 1); // 一百五 = 150、一百零五 = 105
+}
+function findSpeed(text) {
+  if (SPEED_MAX_RE.test(text)) return { id: 'speed', name: '加速最高', value: Infinity };
+  const m = text.match(SPEED_RE);
+  const value = m ? parseNumber(m[1]) : NaN;
+  return value > 0 && Number.isFinite(value) ? { id: 'speed', name: `加速${value}倍`, value } : null;
+}
 
 function findTarget(text) {
+
   for (const [alias, id, name] of ALIASES) if (text.includes(alias)) return { id, name };
   return null;
 }
@@ -107,6 +138,9 @@ export function parse(raw) {
   const cmds = [];
   let pending = null;
   for (let i = 0; i < parts.length; i += 2) {
+    // 加速＋數字後面可以再接別的指令（「加速200星座開」）
+    const speed = findSpeed(parts[i]);
+    if (speed) { cmds.push({ ...speed, act: 'toggle' }); parts[i] = parts[i].replace(speed.value === Infinity ? SPEED_MAX_RE : SPEED_RE, ''); }
     const t = findTarget(parts[i]);
     const word = parts[i + 1];
     const act = word ? (word.includes('開') ? 'on' : 'off') : null;
@@ -139,6 +173,11 @@ function apply(c) {
     const r = window.kolob?.faceDir(Number(id.slice(4)));
     setTimeout(() => toast(r ? `🎤 ${r}` : '🎤 方位只能在「仰望」時用（先說「仰望」）', r ? 'ok' : 'err', 3500), 0);
     return true;
+  }
+  if (id === 'speed') {
+    const r = window.kolob?.simSet(c.value);
+    if (r) setTimeout(() => toast(`🎤 ${r}`, 'ok'), 0);
+    return Boolean(r);
   }
   if (id === 'faster' || id === 'slower') {
     const r = window.kolob?.simStep(id === 'faster' ? 2 : 0.5);
@@ -408,6 +447,8 @@ let restartTimer = 0;
 let session = 0;         // 每次重新開始聽 +1，結果的編號才不會跟上一輪混在一起
 const executed = new Map(); // `${session}:${結果編號}` → 已經執行的指令數（暫定結果先執行的部分，最後結果不重複執行）
 let interimTimer = 0;
+const speedDone = new Map(); // 同上的 key → 這段話已經設過的倍速（先聽到「加速」「加速1」，後來變成「加速100」要改成 100）
+const lastSpeed = (cmds) => cmds.findLast((c) => c.id === 'speed') ?? null;
 
 function setListening(v) {
   listening = v;
@@ -423,9 +464,13 @@ function runFrom(key, alternatives) {
   if (n === 0) {
     const best = alternatives.find((a) => parse(a).length);
     executed.set(key, best ? parse(best).length : 0);
+    speedDone.set(key, best ? lastSpeed(parse(best))?.value : undefined);
     handle(best ? [best] : alternatives);
     return;
   }
+  const first = parse(alternatives.find((a) => parse(a).length) ?? '');
+  const sp = lastSpeed(first.slice(0, n));
+  if (sp && sp.value !== speedDone.get(key)) { speedDone.set(key, sp.value); handle([sp.name]); }
   for (const alt of alternatives) {
     const cmds = parse(alt);
     if (cmds.length > n) { executed.set(key, cmds.length); handle([cmdsText(cmds.slice(n))]); return; }
@@ -458,7 +503,8 @@ function makeRec() {
       const t = r[0].transcript.trim();
       if (!speaking()) toast(`🎤 ${t}…`, 'interim');
       const clear = parse(t).filter((c) => c.act !== 'toggle' || ONCE.has(c.id));
-      if (clear.length > (executed.get(key) ?? 0)) {
+      const sp = lastSpeed(clear);
+      if (clear.length > (executed.get(key) ?? 0) || (sp && sp.value !== speedDone.get(key))) {
         clearTimeout(interimTimer);
         interimTimer = setTimeout(() => runFrom(key, [t]), 700);
       }

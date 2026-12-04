@@ -1185,6 +1185,14 @@ function simStep(factor) {
   setSim(speedFromSlider());
   return `${sim.speed.toLocaleString()}×`;
 }
+// 音控「加速100」：直接設成那個倍速（不足 1 倍算 1，超過上限就用上限）
+function simSet(speed) {
+  if (replay) return '回放中，請用回放列調倍速';
+  const v = Math.min(simMaxSpeed, Math.max(1, speed));
+  simSpeed.value = sliderFor(v);
+  setSim(v);
+  return `加速模擬 ${v.toLocaleString()}×${speed > v ? '（上限）' : ''}`;
+}
 simToggle.addEventListener('click', () => setSim(sim ? null : speedFromSlider()));
 simSpeed.addEventListener('input', () => { if (sim) setSim(speedFromSlider()); });
 
@@ -3305,4 +3313,4 @@ start().catch((err) => {
 });
 
 // 給 voice.js（音控）用的功能
-window.kolob = { goHome, simStep, faceDir, rainbowNote };
+window.kolob = { goHome, simStep, simSet, faceDir, rainbowNote };
