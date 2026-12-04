@@ -1849,6 +1849,23 @@ function setHintOn(on) {
 }
 $('hint-toggle').addEventListener('click', () => setHintOn(!hintOn));
 
+// 滑鼠游標：關掉時在畫面上隱藏（錄影、截圖、展示用；style.css 的 body.cursor-off），側欄和清單上照樣顯示才按得回來。
+// 預設開，網址 ?cursor=0 關。音控說「游標關」「游標開」
+const CURSOR_KEY = 'cursor-enabled';
+let cursorOn = true;
+function setCursorOn(on) {
+  cursorOn = on;
+  document.body.classList.toggle('cursor-off', !on);
+  document.body.classList.remove('cursor-peek'); // 剛關掉時游標在按鈕上也要馬上消失
+  $('cursor-toggle').setAttribute('aria-pressed', String(on));
+  saveToggle(CURSOR_KEY, on);
+}
+$('cursor-toggle').addEventListener('click', () => setCursorOn(!cursorOn));
+for (const el of [$('bar'), $('panel')]) {
+  el.addEventListener('pointerenter', () => document.body.classList.add('cursor-peek'));
+  el.addEventListener('pointerleave', () => document.body.classList.remove('cursor-peek'));
+}
+
 // 星座：全天 88 星座的連線和名稱（constellations.js），黃道 12 星座有霓虹效果；滑鼠停在名稱上看說明
 // （黃道星座註明月份和占星的個性特質）。所有畫面（地球、月球、太陽系、仰望）都有。預設關
 const CONST_KEY = 'constellations-enabled';
@@ -1987,7 +2004,7 @@ $('meteors-toggle').addEventListener('pointerenter', () => {
 });
 
 // 地磁、極光（geomag.js）。地磁：太空俯瞰的磁力線、范艾倫輻射帶、地磁南北極（在仰望按會切回太空俯瞰）。
-// 極光：太空俯瞰的南北極光橢圓、台灣仰望時北方低空的紅色極光；大小和亮度依 NOAA SWPC 的即時 Kp 指數（/api/kp，每 10 分鐘更新）。
+// 極光：太空俯瞰的南北極光橢圓、台灣仰望時北方的模擬極光（彩色光簾）；大小和亮度依 NOAA SWPC 的即時 Kp 指數（/api/kp，每 10 分鐘更新）。
 // 都預設關，記在 localStorage，網址 ?geomag=1、?aurora=1
 const GEOMAG_KEY = 'geomag-enabled', AURORA_KEY = 'aurora-enabled';
 const magAxes = dipoleAxes(geoToVec);
@@ -2122,8 +2139,8 @@ function auroraHintText() {
       parts.push(siteAuroraText(kpTxt));
     } else if (view === 'sky') {
       parts.push(kp >= TAIWAN_AURORA_KP
-        ? L(`極光：${kpTxt}，超級磁暴！台灣北方低空可能看得到紅色極光`, `Aurora: ${kpTxt}, superstorm! Red aurora may be visible low in the north from Taiwan`)
-        : L(`極光：${kpTxt}，台灣看不到；北方紅光是模擬 Kp 8–9 超級磁暴（2024/5/11 合歡山曾拍到）`, `Aurora: ${kpTxt}, not visible from Taiwan; the red glow in the north simulates a Kp 8–9 superstorm (photographed from Hehuanshan on 2024/5/11)`));
+        ? L(`極光：${kpTxt}，超級磁暴！台灣北方低空可能看得到紅色極光（畫面上的彩色光簾是模擬）`, `Aurora: ${kpTxt}, superstorm! Red aurora may be visible low in the north from Taiwan (the colored curtains are simulated)`)
+        : L(`極光：${kpTxt}，台灣看不到；北方的彩色光簾是模擬（真的 Kp 8–9 超級磁暴時台灣大多只看得到低空紅光，2024/5/11 合歡山曾拍到）`, `Aurora: ${kpTxt}, not visible from Taiwan; the colored curtains in the north are simulated (in a real Kp 8–9 superstorm Taiwan mostly sees a low red glow, photographed from Hehuanshan on 2024/5/11)`));
     } else {
       parts.push(L(`極光：${kpTxt}，Kp 越大越往低緯、越亮；只有夜側看得到`, `Aurora: ${kpTxt}; higher Kp means lower latitudes and brighter; night side only`));
     }
@@ -3290,6 +3307,7 @@ async function start() {
   setPlaceNames(loadToggle(PLACE_NAMES_KEY, 'names'));
   setMilkyWayOn(loadToggle(MILKY_WAY_KEY, 'milkyway'));
   setHintOn(loadToggle(HINT_KEY, 'hint'));
+  setCursorOn(loadToggle(CURSOR_KEY, 'cursor'));
   let constStart = params.get('constellations') === '1';
   try { constStart ||= localStorage.getItem(CONST_KEY) === '1'; } catch { /* optional */ }
   setConstOn(constStart);

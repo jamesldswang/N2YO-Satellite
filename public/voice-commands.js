@@ -105,6 +105,8 @@ export const DEFAULT_COMMANDS = [
     desc: '用女聲念出跑馬燈', descEn: 'Read the hint bar aloud' },
   { id: 'hint-toggle', zh: ['跑馬燈', '跑馬'], en: ['hint bar', 'hints', 'hint', 'ticker'],
     desc: '最下面的說明跑馬燈', descEn: 'Scrolling hint bar at the bottom' },
+  { id: 'cursor-toggle', zh: ['滑鼠游標', '游標', '鼠標', '油標', '滑鼠指標'], en: ['mouse cursor', 'mouse pointer', 'cursor', 'pointer'],
+    desc: '滑鼠游標（關掉時畫面上隱藏）', descEn: 'Mouse cursor (off hides it over the scene)' },
   { id: 'hush', zh: ['安靜', '閉嘴', '別念了', '不要念了', '停止朗讀'], en: ['be quiet', 'quiet', 'silence', 'stop reading', 'shut up'],
     desc: '停止朗讀', descEn: 'Stop reading aloud' },
   { id: 'text', zh: ['所有文字', '全部文字', '文字', '字幕'], en: ['all text', 'text', 'labels'],

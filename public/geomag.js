@@ -1,4 +1,4 @@
-// 地磁（太空俯瞰）：地球磁場的磁力線、范艾倫輻射帶，以及極光（太空俯瞰的極光橢圓、台灣仰望的北方低空紅色極光）。
+// 地磁（太空俯瞰）：地球磁場的磁力線、范艾倫輻射帶，以及極光（太空俯瞰的極光橢圓、台灣仰望的北方模擬極光）。
 // - 磁場用「傾斜的偶極」近似：偶極軸穿過地磁北極（IGRF 2025 約北緯 80.8°、西經 72.7°）和地磁南極（對蹠點）。
 //   磁力線在磁座標裡是 r = L cos²λ（L：赤道上離地心幾個地球半徑，λ：磁緯）。
 //   太陽風把向陽面的磁場壓扁、背陽面拉成長長的磁尾（vertex shader 依太陽方向變形，示意）。
@@ -201,7 +201,7 @@ export class Aurora {
     //    看它離極光橢圓（ovalLat，和太空俯瞰同一個）多遠，加上光的高度分布（下緣約 100 km 的粉紫、
     //    100–200 km 的綠、200 km 以上的紅），沿視線累加。所以在特羅姆瑟、費爾班克斯會看到頭頂的綠色光簾，
     //    橢圓在南方時就是南方天空的弧，越接近地平線路徑越長越亮，也和真的一樣。
-    // 2. 低緯的紅色極光（strength）：台灣只有超級磁暴才看得到，真的橢圓還是太遠，所以另外畫北方低空的紅光（模擬）
+    // 2. 台灣的模擬極光（strength）：真的橢圓太遠，另外畫北方低空的紅色漫射光＋三條彩色光簾（curtain()，綠→青→紫→粉紅，射線會斜會彎）
     this.skyUniforms = {
       up: { value: new THREE.Vector3(0, 1, 0) }, east: { value: new THREE.Vector3(1, 0, 0) }, north: { value: new THREE.Vector3(0, 0, -1) },
       time: { value: 0 }, strength: { value: 0 }, real: { value: 0 }, obs: { value: new THREE.Vector3(0, 1, 0) },
@@ -258,6 +258,33 @@ export class Aurora {
           }
           return acc * 150.0;
         }
+        float fbm1(float x) { return n1(x) * 0.6 + n1(x * 2.3 + 7.1) * 0.3 + n1(x * 5.1 + 3.3) * 0.1; }
+        // 台灣的模擬極光：一條光簾。az = 方位（弧度，0 = 正北）、el = 仰角（弧度），k = 第幾條（0、1、2）。
+        // 下緣是一條會彎、會慢慢游移的曲線，光往上淡出；射線沿著光簾往上但會斜、會彎（不是全部垂直）；
+        // 顏色下緣綠、往上青、藍紫、粉紅（照片上常見的樣子），第三條偏粉紅。
+        vec3 curtain(float az, float el, float k) {
+          float base = 0.04 + 0.12 * k
+                     + (0.07 + 0.04 * k) * sin(az * (1.5 + 0.6 * k) + time * (0.045 + 0.02 * k) + k * 2.1)
+                     + 0.045 * sin(az * 4.3 - time * 0.11 + k * 5.0);
+          float s = el - base;
+          if (s < -0.04) return vec3(0.0);
+          float len = 0.16 + 0.2 * fbm1(az * 1.7 + k * 9.0 + time * 0.03);
+          float sp = max(s, 0.0);
+          float body = smoothstep(-0.03, 0.01, s) * (exp(-sp / len) + 0.9 * exp(-sp / 0.025));
+          float lean = 0.7 * sin(az * 2.0 + time * 0.07 + k) + 0.45 * sin(time * 0.13 + k * 3.0);
+          float x = az + sp * lean + 0.06 * sin(sp * 7.0 + time * 0.35 + az * 3.0);
+          float r = n1(x * 26.0 + time * 0.4 + k * 13.0) * 0.55 + n1(x * 75.0 - time * 0.7 + k * 7.0) * 0.3 + n1(x * 180.0 + time) * 0.15;
+          float ray = 0.45 + 0.95 * pow(r, 1.5);
+          float patchy = 0.15 + 0.85 * smoothstep(0.3, 0.75, fbm1(az * 2.2 - time * 0.06 + k * 4.0));
+          float c0 = (k - 1.0) * 0.55 + 0.25 * sin(time * 0.02 + k * 1.7);
+          float span = exp(-pow((az - c0) / (0.8 + 0.25 * k), 2.0));
+          float y = clamp(sp / (len * 2.0), 0.0, 1.0);
+          vec3 c = mix(vec3(0.12, 1.0, 0.42), vec3(0.08, 0.78, 0.95), smoothstep(0.0, 0.35, y));
+          c = mix(c, vec3(0.42, 0.28, 1.0), smoothstep(0.3, 0.7, y));
+          c = mix(c, vec3(1.0, 0.22, 0.55), smoothstep(0.55, 1.0, y));
+          c = mix(c, mix(vec3(1.0, 0.3, 0.55), vec3(0.75, 0.25, 0.95), y), step(1.5, k) * 0.7);
+          return c * body * ray * patchy * span;
+        }
         void main() {
           vec3 d = normalize(vDir);
           float h = dot(d, up);
@@ -265,13 +292,12 @@ export class Aurora {
           vec3 col = vec3(0.0);
           if (strength > 0.0) {
             float az = atan(dot(d, east), dot(d, north)); // 0 = 正北
-            float spread = exp(-pow(az / 0.75, 2.0));
-            // 低緯看到的極光：紅色（高空的 630 nm）為主、偏紫紅；垂直的光柱慢慢飄
-            float rr = 0.5 + 0.5 * sin(az * 38.0 + 3.0 * sin(az * 7.0 + time * 0.4) + 1.5 * sin(az * 17.0 - time * 0.23) + time * 0.5);
-            rr *= 0.55 + 0.45 * sin(az * 11.0 - time * 0.31 + sin(az * 3.0 + time * 0.17) * 2.0);
-            rr = 0.25 + 0.95 * rr;
-            float glow = exp(-h * 4.5) * spread;
-            col += mix(vec3(0.95, 0.12, 0.3), vec3(0.75, 0.2, 0.75), smoothstep(0.05, 0.35, h)) * glow * rr * strength;
+            float el = asin(clamp(h, 0.0, 1.0));
+            // 低空的紅色漫射光（高空 630 nm，低緯磁暴時最常見）＋三條彩色光簾（模擬）
+            float glow = exp(-h * 5.0) * exp(-pow(az / 0.9, 2.0));
+            col += vec3(0.9, 0.12, 0.32) * glow * 0.45;
+            for (int i = 0; i < 3; i++) col += curtain(az, el, float(i)) * 0.85;
+            col *= strength;
           }
           if (real > 0.0) col += realAurora(d) * real * (0.9 + 0.08 * kp);
           gl_FragColor = vec4(col, 1.0);
@@ -365,7 +391,7 @@ export class Aurora {
     return mesh;
   }
 
-  // space：太空俯瞰顯示極光橢圓；sky：低緯紅色極光的強度（0 = 不顯示）；real：真的極光橢圓的亮度（仰望時 1 − 天空亮度）
+  // space：太空俯瞰顯示極光橢圓；sky：台灣模擬極光的強度（0 = 不顯示）；real：真的極光橢圓的亮度（仰望時 1 − 天空亮度）
   update({ on, space, sunDir, kp, sky = 0, real = 0, camera, up, east, north }) {
     const t = (performance.now() / 1000) % 10000;
     this.group.visible = on && space;
