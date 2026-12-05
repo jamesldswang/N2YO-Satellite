@@ -20,7 +20,7 @@ export const DEFAULT_COMMANDS = [
     desc: '打開／收起右側的衛星清單', descEn: 'Open / close the satellite list on the right' },
   { id: 'earth-view', zh: ['地球'], en: ['earth', 'earth view'],
     desc: '切到地球畫面', descEn: 'Switch to the Earth scene' },
-  { id: 'lunar-toggle', zh: ['月球', '月亮'], en: ['moon', 'lunar', 'moon view'],
+  { id: 'lunar-toggle', zh: ['月球', '月亮'], en: ['moon', 'lunar', 'moon view', 'the moon', 'go to the moon', 'to the moon', 'moon scene'],
     desc: '切到月球視角（關 = 回地球）', descEn: 'Switch to the Moon scene (off = back to Earth)' },
   { id: 'solar-toggle', zh: ['太陽系'], en: ['solar system', 'planets'],
     desc: '切到太陽系畫面（關 = 回地球）', descEn: 'Switch to the solar system scene (off = back to Earth)' },
@@ -133,7 +133,7 @@ export const FIXED_COMMANDS = [
   { zh: '加速100、加速一千倍、加速模擬1.5萬', en: 'speed 100, speed up to 1000, faster 5000', desc: '直接設成那個倍速', descEn: 'Set the simulation speed directly' },
   { zh: '加速最高、加速到最大', en: 'speed max, maximum speed, full speed', desc: '倍速拉到最高', descEn: 'Fastest simulation speed' },
   { zh: '關機 → 確定關機（取消關機）', en: 'shutdown → confirm shutdown (cancel shutdown)', desc: '關閉電腦（兩段確認，60 秒內可取消）', descEn: 'Shut down the computer (two-step confirm, cancellable for 60 s)' },
-  { zh: '關閉程式 → 確定關閉', en: 'quit app → confirm quit', desc: '關掉網頁、停止伺服器', descEn: 'Close the page and stop the server' },
+  { zh: '關閉程式（關閉系統）→ 確定關閉', en: 'quit app (close system) → confirm quit', desc: '關掉網頁、停止伺服器', descEn: 'Close the page and stop the server' },
 ];
 
 // 所有可以選的動作（新增同義字時用）：預設表裡的 id

@@ -121,6 +121,9 @@ function findSpeed(text) {
 // 設定列捲動：「設定」「齒輪」（和同音誤認）後面接「上／下」就是捲動，不管後面辨識成什麼字
 // （「設定上捲」常被聽成「設定上卷」「設定上傳」「設定上」，以前會變成開關設定選單）
 const PANEL_RE = /(?:設定|齒輪|尺輪|持輪|次輪|齒論|吃論|赤輪|側欄|選單)(?:列表|列|欄)?(?:往|向)?(上|下)(?:捲動|捲|滾動|滾|傳|轉|面|拉)?/;
+// 英文（已去空白、小寫）：settings／gear／menu／sidebar 前後有 scroll 都算（「Gear scroll down」以前被當成一般的 scroll down 轉 3D 畫面）
+const PANEL_EN_RE = /(?:scroll(?:the)?)?(?:settings?|gears?|menu|sidebar)(?:list|panel|bar)?(?:scroll(?:ing)?)?(up|down)/;
+const panelMatch = (t) => { const m = t.match(PANEL_RE) ?? t.match(PANEL_EN_RE); return m ? { re: m[0], up: m[1] === '上' || m[1] === 'up' } : null; };
 
 function findTarget(text) {
   for (const [alias, id, name] of ALIASES) if (text.includes(alias)) return { id, name, alias };
@@ -133,7 +136,7 @@ const POWER = [
   [/取消關機|不要關機|停止關機|取消關閉|不要關閉|^取消$|cancelshutdown|abortshutdown|dontshutdown|cancelquit|^cancel$/, 'power-cancel', '取消', 'cancel'],
   [/確定關機|確認關機|確定要關機|confirmshutdown|yesshutdown/, 'shutdown-confirm', '確定關機', 'confirm shutdown'],
   [/確定關閉|確認關閉|確定結束|確認結束|confirmquit|confirmclose|confirmexit|yesquit/, 'quit-confirm', '確定關閉', 'confirm quit'],
-  [/關閉程式|關掉程式|結束程式|離開程式|程式關|關閉這個程式|quitapp|exitapp|closeapp|closeprogram|quitprogram|exitprogram/, 'quit-ask', '關閉程式', 'quit app'],
+  [/關閉程式|關掉程式|結束程式|離開程式|程式關|關閉這個程式|關閉系統|關掉系統|結束系統|離開系統|系統關閉|系統關|關系統|closesystem|closethesystem|exitsystem|exitthesystem|quitsystem|quitapp|exitapp|closeapp|closeprogram|quitprogram|exitprogram/, 'quit-ask', '關閉程式', 'quit app'],
   [/關機|關閉電腦|關掉電腦|關電腦|電腦關|shutdown|shutdowncomputer|turnoffcomputer|turnoffthecomputer/, 'shutdown-ask', '關機', 'shutdown'],
 ];
 
@@ -146,11 +149,11 @@ export function parse(raw) {
     // 加速＋數字後面可以再接別的指令（「加速200星座開」）
     const speed = findSpeed(parts[i]);
     if (speed) { const { re, ...c } = speed; cmds.push({ ...c, act: 'toggle' }); parts[i] = parts[i].replace(re, ''); }
-    const pm = parts[i].match(PANEL_RE);
+    const pm = panelMatch(parts[i]);
     if (pm) {
-      const id = pm[1] === '上' ? 'panel-up' : 'panel-down';
+      const id = pm.up ? 'panel-up' : 'panel-down';
       cmds.push({ id, name: L(id === 'panel-up' ? '設定上捲' : '設定下捲', id === 'panel-up' ? 'settings scroll up' : 'settings scroll down'), act: 'toggle' });
-      parts[i] = parts[i].replace(PANEL_RE, '');
+      parts[i] = parts[i].replace(pm.re, '');
     }
     const t = findTarget(parts[i]);
     const word = parts[i + 1];

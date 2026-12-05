@@ -3,7 +3,7 @@
 //   雲頂白、雲底淡灰，靠近太陽的雲緣透光（銀邊），太陽低時染成橘紅，夜晚是暗灰的雲影（遮住星星）。慢慢往東飄。
 // - 霧氣：越接近地平線越濃、地平線下整片白茫茫，連頭頂也有一層薄霧；白天淡灰白、黃昏偏暖、夜晚暗灰。蓋在衛星、星星上面。
 // - 彩虹：畫在真實位置——以「反日點」（太陽的正對面）為中心、半徑 42° 的圓弧：主虹 40.6°（紫，內側）–42.4°（紅，外側），
-//   副虹 50.4°（紅，內側）–53.4°（紫，外側）、亮度約 4 成，主虹內側的天空比較亮、主副虹之間的「亞歷山大暗帶」比較暗。
+//   副虹 50.4°（紅，內側）–53.4°（紫，外側），不常見：每次打開彩虹約 1/4 的機會出現（rollSecondary()），主虹內側的天空比較亮、主副虹之間的「亞歷山大暗帶」比較暗。
 //   所以太陽越低彩虹越高越大；太陽高於 42° 時彩虹在地平線下、晚上沒有太陽，都看不到（app.js 的 rainbowNote() 說明）。
 // 顏色是直接寫的 sRGB 值，和 app.js 的 skyDome 一樣。
 import * as THREE from 'three';
@@ -73,9 +73,10 @@ const fogFragment = /* glsl */ `
   }
 `;
 
+const SECONDARY_CHANCE = 0.25; // 打開彩虹時出現副虹的機率
 const rainbowFragment = /* glsl */ `
   uniform vec3 up, sunDir;
-  uniform float amount;
+  uniform float amount, second;
   varying vec3 vDir;
   // x：0 = 紫、1 = 紅
   vec3 spectrum(float x) {
@@ -91,7 +92,7 @@ const rainbowFragment = /* glsl */ `
     float w1 = smoothstep(-0.25, 0.1, p1) * (1.0 - smoothstep(0.9, 1.25, p1));
     float p2 = (53.4 - th) / 3.0;                             // 副虹：反過來，紅在內
     float w2 = smoothstep(-0.2, 0.1, p2) * (1.0 - smoothstep(0.9, 1.2, p2));
-    vec3 col = spectrum(clamp(p1, 0.0, 1.0)) * w1 * 0.36 + spectrum(clamp(p2, 0.0, 1.0)) * w2 * 0.11;
+    vec3 col = spectrum(clamp(p1, 0.0, 1.0)) * w1 * 0.36 + spectrum(clamp(p2, 0.0, 1.0)) * w2 * 0.09 * second;
     col += vec3(0.07) * (1.0 - smoothstep(30.0, 40.6, th)) * smoothstep(0.0, 25.0, th); // 主虹內側較亮
     col *= smoothstep(0.0, 0.06, h);                          // 和地平線接觸的地方淡一點
     gl_FragColor = vec4(col * amount, 1.0);
@@ -125,7 +126,7 @@ export class SkyFx {
     this.u = {
       clouds: { ...common, amount: { value: 0 } },
       fog: { ...common, amount: { value: 0 } },
-      rainbow: { ...common, amount: { value: 0 } },
+      rainbow: { ...common, amount: { value: 0 }, second: { value: 0 } },
     };
     this.rainbow = dome(rainbowFragment, this.u.rainbow, 18, THREE.AdditiveBlending);
     this.clouds = dome(cloudFragment, this.u.clouds, 19);
@@ -133,6 +134,13 @@ export class SkyFx {
     this.group.add(this.rainbow, this.clouds, this.fog);
     this.on = { clouds: false, fog: false, rainbow: false };
     this.last = 0;
+    this.wasRainbow = false;
+  }
+
+  // 副虹：真的雨後彩虹大多只看得到主虹，副虹要陽光強、雨幕夠大才明顯。所以每次打開彩虹抽一次：
+  // 約 1/4 的機會看得到（亮度也不一定），其他時候沒有副虹
+  rollSecondary() {
+    this.u.rainbow.second.value = Math.random() < SECONDARY_CHANCE ? 0.55 + 0.45 * Math.random() : 0;
   }
 
   // 彩虹現在看不看得到：太陽在地平線上、仰角低於 42°（主虹頂端在地平線上）
@@ -147,6 +155,8 @@ export class SkyFx {
     const dusk = 1 - THREE.MathUtils.smoothstep(sunEl, 2, 14);
     const R = camera.far * 0.44;
     this.group.position.copy(camera.position);
+    if (this.on.rainbow && !this.wasRainbow) this.rollSecondary();
+    this.wasRainbow = this.on.rainbow;
     let any = false;
     for (const k of ['clouds', 'fog', 'rainbow']) {
       const u = this.u[k];

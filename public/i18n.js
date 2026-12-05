@@ -50,7 +50,7 @@ const STATIC = [
   ['#storm-toggle', 'Storm', 'Dark clouds, lightning, thunder (delayed by distance), then rain (simulated, not real weather; switches to the sky view)'],
   ['#skyclouds-toggle', 'Clouds', 'Fluffy cumulus drifting east in the sky view (simulated; switches to the sky view)'],
   ['#fog-toggle', 'Fog', 'Fog, thicker toward the horizon (switches to the sky view)'],
-  ['#rainbow-toggle', 'Rainbow', 'Rainbow at its true position: a 42° circle around the antisolar point, red outside, with a faint secondary bow. Not visible when the Sun is above 42° or at night'],
+  ['#rainbow-toggle', 'Rainbow', 'Rainbow at its true position: a 42° circle around the antisolar point, red outside; sometimes (about 1 in 4) a faint secondary bow outside it. Not visible when the Sun is above 42° or at night'],
   ['#geomag-toggle', 'Geomagnetism', "Earth's magnetic field lines (tilted dipole, IGRF 2025), solar-wind shaping (sketch), Van Allen belts and magnetic poles"],
   ['#aurora-toggle', 'Aurora', 'Auroral ovals sized by the live NOAA SWPC Kp index; simulated colored curtains in the north from Taiwan (a real Kp 8–9 superstorm shows mostly a low red glow). For real auroras pick an aurora site in "From"'],
   ['#grid-toggle', 'Lat/long', 'Latitude / longitude lines every 15° (equator red, tropics orange)'],
